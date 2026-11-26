@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gasmåler</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --bg: #f6f6f4; --surface-1: #ffffff; --border: #e4e4e0;
+    --text-primary: #191919; --text-secondary: #666666; --grid: #ececec;
+    --series-1: #257de0; --warn: #b35c00;
+  }
+  @media (prefers-color-scheme: dark) {
+    .viz-root {
+      color-scheme: dark;
+      --bg: #111111; --surface-1: #191919; --border: #2a2a2a;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
+      --series-1: #338ced; --warn: #e0a050;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; }
+  .viz-root { background: var(--bg); color: var(--text-primary); min-height: 100vh; padding: 20px; }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: var(--text-secondary); font-size: 13px; margin-bottom: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile .lbl { font-size: 12px; color: var(--text-secondary); }
+  .tile .val { font-size: 26px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .sm { font-size: 13px; color: var(--text-secondary); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .card h2 { font-size: 14px; margin: 0 0 10px; font-weight: 600; }
+  .charts { display: grid; gap: 12px; margin-bottom: 16px; }
+  svg text { fill: var(--text-secondary); font-size: 11px; }
+  .bar { fill: var(--series-1); }
+  .bar.hl { opacity: .75; }
+  .hit { fill: transparent; cursor: pointer; }
+  .tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+         border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 12px;
+         box-shadow: 0 2px 8px rgba(0,0,0,.15); display: none; white-space: nowrap; }
+  .foto img { width: 100%; border-radius: 6px; display: block; }
+  .head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .head h2 { margin: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { background: none; border: 0; padding: 5px 10px; font: inherit; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.on { background: var(--series-1); color: #fff; }
+  table.rum { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.rum th { text-align: right; color: var(--text-secondary); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  table.rum td { text-align: right; padding: 6px; border-bottom: 1px solid var(--border); }
+  table.rum th:first-child, table.rum td:first-child { text-align: left; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--text-secondary); opacity: .4; }
+  .dot.on { background: var(--series-1); opacity: 1; }
+  .note { color: var(--warn); font-size: 12px; margin-top: 6px; }
+  .status { font-size: 12px; color: var(--text-secondary); }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <h1>Gasforbrug</h1>
+  <div class="sub" id="sub">Henter data…</div>
+
+  <div class="tiles">
+    <div class="card tile"><div class="lbl">Målerstand</div><div class="val" id="stand">–</div><div class="sm" id="standtid"></div></div>
+    <div class="card tile"><div class="lbl">I dag</div><div class="val" id="idag">–</div><div class="sm" id="idagm3"></div></div>
+    <div class="card tile"><div class="lbl">Sidste time</div><div class="val" id="time">–</div><div class="sm" id="timem3"></div></div>
+    <div class="card tile"><div class="lbl">Forventet pr. døgn</div><div class="val" id="doegn">–</div><div class="sm" id="doegnm3"></div></div>
+    <div class="card tile"><div class="lbl">Forventet denne måned</div><div class="val" id="md">–</div><div class="sm" id="mdm3"></div></div>
+  </div>
+  <div class="note" id="prognose"></div>
+
+  <div class="charts">
+    <div class="card">
+      <div class="head"><h2 id="t_titel">Forbrug (m³)</h2>
+        <div class="seg" id="seg">
+          <button data-p="3">3 timer</button><button data-p="12">12 timer</button>
+          <button data-p="24" class="on">24 timer</button><button data-p="168">7 dage</button>
+        </div></div>
+      <svg id="c_timer" width="100%" height="200"></svg></div>
+    <div class="card" id="rumgraf" style="display:none"><h2>Antal rum der varmer (gennemsnit pr. søjle)</h2><svg id="c_rum" width="100%" height="160"></svg></div>
+    <div class="card"><h2>Forbrug pr. dag – seneste 14 dage (m³)</h2><svg id="c_dage" width="100%" height="200"></svg></div>
+  </div>
+
+  <div class="card" id="rumkort" style="display:none; margin-bottom:16px">
+    <h2 id="rumtitel">Gulvvarme</h2>
+    <table class="rum"><thead><tr><th>Rum</th><th>Luft</th><th>Gulv</th><th>Ønsket</th><th>Fugt</th><th>Status</th></tr></thead>
+    <tbody id="rumrows"></tbody></table></div>
+
+  <div class="card foto"><h2>Seneste billede</h2><img id="foto" src="/billede" alt="Seneste billede af gasmåleren">
+    <div class="status" id="status" style="margin-top:8px"></div></div>
+</div>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const fmt = (v, d=2) => v == null ? "–" : v.toLocaleString("da-DK", {minimumFractionDigits: d, maximumFractionDigits: d});
+const kr = v => fmt(v, 0) + " kr";
+const tip = document.getElementById("tip");
+
+function barChart(svg, rows, enhed, krPr, tekst) {
+  const W = svg.clientWidth, H = +svg.getAttribute("height"), L = 40, R = 8, T = 10, B = 24;
+  const max = Math.max(0.01, ...rows.map(r => r.m3 || 0));
+  const step = max <= 0.5 ? 0.1 : max <= 2 ? 0.5 : max <= 5 ? 1 : max <= 20 ? 5 : 10;
+  const top = Math.ceil(max / step) * step;
+  const y = v => T + (H - T - B) * (1 - v / top);
+  const bw = (W - L - R) / rows.length;
+  let s = "";
+  for (let v = 0; v <= top + 1e-9; v += step) {
+    s += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/>`;
+    s += `<text x="${L-6}" y="${y(v)+4}" text-anchor="end">${fmt(v, step < 1 ? 1 : 0)}</text>`;
+  }
+  rows.forEach((r, i) => {
+    const x = L + i * bw, w = Math.max(bw - 2, 1);
+    if (r.m3) {
+      const h = H - B - y(r.m3), r4 = Math.min(4, w / 2, h);
+      const x0 = x + 1, y0 = y(r.m3), yb = H - B;
+      s += `<path class="bar" data-i="${i}" d="M${x0},${yb} V${y0+r4} Q${x0},${y0} ${x0+r4},${y0} H${x0+w-r4} Q${x0+w},${y0} ${x0+w},${y0+r4} V${yb} Z"/>`;
+    }
+    const every = Math.max(1, Math.ceil(rows.length / 8));
+    if (i % every === 0) s += `<text x="${x + bw/2}" y="${H-6}" text-anchor="middle">${r.label}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${x}" y="${T}" width="${bw}" height="${H-T-B}"/>`;
+  });
+  s += `<line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="var(--text-secondary)" stroke-opacity=".4"/>`;
+  svg.innerHTML = s;
+  svg.querySelectorAll(".hit").forEach(el => {
+    const r = rows[el.dataset.i];
+    el.addEventListener("mousemove", e => {
+      tip.style.display = "block";
+      tip.innerHTML = r.m3 == null ? `<b>${r.label}</b> · ingen data`
+        : tekst ? `<b>${r.label}</b> · ${tekst(r.m3)}`
+        : `<b>${r.label}${enhed}</b> · ${fmt(r.m3, 2)} m³ · ${kr(r.m3 * krPr)}`;
+      const venstre = e.clientX + 12 + tip.offsetWidth > window.innerWidth;
+      tip.style.left = (venstre ? e.clientX - 12 - tip.offsetWidth : e.clientX + 12) + "px";
+      tip.style.top = (e.clientY - 34) + "px";
+      svg.querySelectorAll(".bar").forEach(b => b.classList.toggle("hl", b.dataset.i !== el.dataset.i));
+    });
+    el.addEventListener("mouseleave", () => {
+      tip.style.display = "none";
+      svg.querySelectorAll(".bar").forEach(b => b.classList.remove("hl"));
+    });
+  });
+}
+
+let last, periode = 24;
+const BREDDE_TXT = {5: "5 min", 15: "15 min", 30: "halve time", 360: "6 timer"};
+document.querySelectorAll("#seg button").forEach(b => b.addEventListener("click", () => {
+  periode = +b.dataset.p;
+  document.querySelectorAll("#seg button").forEach(x => x.classList.toggle("on", x === b));
+  opdater();
+}));
+async function opdater() {
+  const d = await (await fetch("/api/data?periode=" + periode)).json();
+  if (d.fejl) { document.getElementById("sub").textContent = d.fejl; return; }
+  last = d;
+  document.getElementById("sub").textContent =
+    `Pris ${fmt(d.kr_pr_m3)} kr/m³ + ${fmt(d.fast, 0)} kr/md fast · alt inkl. moms · opdateres hvert minut`;
+  document.getElementById("stand").textContent = fmt(d.stand, 3);
+  document.getElementById("standtid").textContent = `m³ · aflæst kl. ${d.stand_tid}` + (d.alder_min > 5 ? ` (${d.alder_min} min siden!)` : "");
+  document.getElementById("idag").textContent = kr(d.i_dag_kr);
+  document.getElementById("idagm3").textContent = fmt(d.i_dag_m3) + " m³";
+  document.getElementById("time").textContent = kr(d.sidste_time_kr);
+  document.getElementById("timem3").textContent = fmt(d.sidste_time_m3) + " m³";
+  document.getElementById("doegn").textContent = kr(d.doegn_kr);
+  document.getElementById("doegnm3").textContent = fmt(d.doegn_m3, 1) + " m³";
+  document.getElementById("md").textContent = kr(d.maaned_kr);
+  document.getElementById("mdm3").textContent = fmt(d.maaned_m3, 0) + " m³";
+  document.getElementById("prognose").textContent = d.prognose_timer < 24
+    ? `Prognosen bygger kun på ${fmt(d.prognose_timer, 1)} timers data og bliver mere præcis efter et døgn.` : "";
+  document.getElementById("status").textContent =
+    `I dag: ${d.godkendt_i_dag} godkendte aflæsninger, ${d.afvist_i_dag} afviste`;
+  document.getElementById("t_titel").textContent =
+    `Forbrug pr. ${BREDDE_TXT[d.bredde] || d.bredde + " min"} (m³)`;
+  barChart(document.getElementById("c_timer"), d.timer, "", d.kr_pr_m3);
+  barChart(document.getElementById("c_dage"), d.dage, "", d.kr_pr_m3);
+  if (d.rum_nu && d.rum_nu.length) {
+    const t = v => v == null ? "–" : fmt(v, 1) + "°";
+    document.getElementById("rumkort").style.display = "";
+    document.getElementById("rumgraf").style.display = "";
+    document.getElementById("rumtitel").textContent = `Gulvvarme · ${d.rum_nu.filter(r => r.varmer).length} af ${d.rum_nu.length} rum varmer · kl. ${d.rum_tid}`;
+    document.getElementById("rumrows").innerHTML = d.rum_nu.map(r =>
+      `<tr><td>${r.rum}</td><td>${t(r.luft)}</td><td>${t(r.gulv)}</td><td>${t(r.oensket)}</td>
+       <td>${r.fugt == null ? "–" : fmt(r.fugt, 0) + " %"}</td>
+       <td><span class="dot ${r.varmer ? "on" : ""}"></span>${r.varmer ? "Varmer" : "Hviler"}</td></tr>`).join("");
+    barChart(document.getElementById("c_rum"), d.rum_spand, "", 0, v => `${fmt(v, 1)} rum varmer`);
+  }
+  document.getElementById("foto").src = "/billede?" + Date.now();
+}
+opdater();
+setInterval(opdater, 60000);
+window.addEventListener("resize", () => last && opdater());
+</script>
+</body>
+</html>

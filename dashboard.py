@@ -1,0 +1,136 @@
+# Gasmåler-dashboard: http://gasmaaler.local:5000
+import json, sqlite3, calendar, glob, bisect
+from datetime import datetime, timedelta
+import cv2
+from flask import Flask, Response, jsonify, request
+
+app = Flask(__name__)
+
+
+def godkendte(fra):
+    db = sqlite3.connect("gas.db")
+    rows = db.execute("SELECT tid, m3 FROM maalinger WHERE godkendt=1 AND tid >= ? ORDER BY tid",
+                      (fra.isoformat(timespec="seconds"),)).fetchall()
+    return [(datetime.fromisoformat(t), m) for t, m in rows]
+
+
+def stand_ved(rows, t):
+    """Seneste målerstand ved tidspunkt t (eller None)."""
+    i = bisect.bisect_right(rows, (t, float("inf")))
+    return rows[i - 1][1] if i else None
+
+
+def forbrug_i_spand(rows, start, slut):
+    if not rows or rows[0][0] > slut or start > rows[-1][0]:
+        return None  # ingen målinger i/omkring perioden
+    a = stand_ved(rows, start)
+    b = stand_ved(rows, slut)
+    if a is None:  # ingen data før start: brug første måling i spanden
+        a = rows[0][1]
+    return round(max(b - a, 0), 3)
+
+
+# Periode-knapper: timer tilbage -> søjlebredde i minutter
+PERIODER = {3: 5, 12: 15, 24: 30, 168: 60 * 6}
+
+
+@app.route("/api/data")
+def data():
+    pris = json.load(open("pris.json"))
+    kr, fast = pris["kr_pr_m3"], pris["fast_kr_pr_maaned"]
+    nu = datetime.now()
+    rows = godkendte(nu - timedelta(days=15))
+    if not rows:
+        return jsonify({"fejl": "Ingen data endnu"})
+
+    seneste_t, seneste = rows[-1]
+    midnat = nu.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    # Forbrug i den valgte periode og søjlebredde
+    periode = int(request.args.get("periode", 24))
+    bredde = PERIODER.get(periode, 30)
+    antal = periode * 60 // bredde
+    minutter = (nu.hour * 60 + nu.minute) // bredde * bredde
+    sidste = nu.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(minutes=minutter)
+    start = sidste - timedelta(minutes=bredde * (antal - 1))
+    UGEDAG = ["man", "tir", "ons", "tor", "fre", "lør", "søn"]
+    timer = []
+    for i in range(antal):
+        s = start + timedelta(minutes=bredde * i)
+        label = (UGEDAG[s.weekday()] + " " if periode > 24 else "") + s.strftime("%H:%M")
+        timer.append({"label": label, "m3": forbrug_i_spand(rows, s, s + timedelta(minutes=bredde))})
+
+    # Forbrug pr. dag, seneste 14 dage
+    dage = []
+    for i in range(13, -1, -1):
+        s = midnat - timedelta(days=i)
+        dage.append({"label": s.strftime("%d/%m"), "m3": forbrug_i_spand(rows, s, s + timedelta(days=1))})
+
+    # Prognose ud fra de seneste (op til) 24 timer
+    sidste24 = [(t, m) for t, m in rows if t >= nu - timedelta(hours=24)]
+    t0, m0 = sidste24[0]
+    timer_data = (seneste_t - t0).total_seconds() / 3600
+    pr_doegn = (seneste - m0) / timer_data * 24 if timer_data > 0.5 else 0
+    dage_md = calendar.monthrange(nu.year, nu.month)[1]
+
+    i_dag = forbrug_i_spand(rows, midnat, nu) or 0
+    sidste_time = forbrug_i_spand(rows, nu - timedelta(hours=1), nu) or 0
+
+    db = sqlite3.connect("gas.db")
+    afvist = db.execute("SELECT COUNT(*) FROM maalinger WHERE godkendt=0 AND tid >= ?",
+                        (midnat.isoformat(),)).fetchone()[0]
+    godk = db.execute("SELECT COUNT(*) FROM maalinger WHERE godkendt=1 AND tid >= ?",
+                      (midnat.isoformat(),)).fetchone()[0]
+
+    # Gulvvarme: nyeste status pr. rum + antal rum der varmer pr. søjle
+    rum_nu, rum_spand = [], []
+    try:
+        seneste_rum = db.execute("SELECT MAX(tid) FROM rum").fetchone()[0]
+        if seneste_rum:
+            rum_nu = [dict(zip(["rum", "luft", "gulv", "oensket", "fugt", "varmer"], r)) for r in db.execute(
+                "SELECT rum, luft, gulv, oensket, fugt, varmer FROM rum WHERE tid=? ORDER BY rowid", (seneste_rum,))]
+            maalinger = db.execute(
+                "SELECT tid, SUM(varmer) FROM rum WHERE tid >= ? GROUP BY tid ORDER BY tid",
+                (start.isoformat(timespec="seconds"),)).fetchall()
+            maalinger = [(datetime.fromisoformat(t), n) for t, n in maalinger]
+            for i in range(antal):
+                s = start + timedelta(minutes=bredde * i)
+                e = s + timedelta(minutes=bredde)
+                v = [n for t, n in maalinger if s <= t < e]
+                rum_spand.append({"label": timer[i]["label"], "m3": round(sum(v) / len(v), 1) if v else None})
+    except sqlite3.OperationalError:
+        pass  # tabellen findes ikke endnu
+
+    return jsonify({
+        "rum_nu": rum_nu, "rum_spand": rum_spand, "rum_tid": rum_nu and seneste_rum[11:16],
+        "stand": seneste, "stand_tid": seneste_t.strftime("%H:%M"),
+        "alder_min": round((nu - seneste_t).total_seconds() / 60),
+        "i_dag_m3": i_dag, "i_dag_kr": i_dag * kr,
+        "sidste_time_m3": sidste_time, "sidste_time_kr": sidste_time * kr,
+        "doegn_m3": pr_doegn, "doegn_kr": pr_doegn * kr + fast * 12 / 365,
+        "maaned_m3": pr_doegn * dage_md, "maaned_kr": pr_doegn * dage_md * kr + fast,
+        "prognose_timer": round(timer_data, 1),
+        "kr_pr_m3": kr, "fast": fast,
+        "timer": timer, "dage": dage, "bredde": bredde, "periode": periode,
+        "godkendt_i_dag": godk, "afvist_i_dag": afvist,
+    })
+
+
+@app.route("/billede")
+def billede():
+    fil = sorted(glob.glob("billeder/*.jpg"))[-1]
+    img = cv2.imread(fil)
+    cfg = json.load(open("cifre.json"))
+    y0, y1 = max(cfg["y"] - 40, 0), cfg["y"] + cfg["hoejde"] + 40
+    x0, x1 = max(cfg["x"][0] - 40, 0), cfg["x"][-1] + cfg["bredde"] + 120
+    _, jpg = cv2.imencode(".jpg", img[y0:y1, x0:x1], [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return Response(jpg.tobytes(), mimetype="image/jpeg")
+
+
+@app.route("/")
+def forside():
+    return open("dashboard.html", encoding="utf-8").read()
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)

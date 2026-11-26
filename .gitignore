@@ -1,0 +1,10 @@
+venv/
+model/
+billeder/
+gas.db*
+*.txt
+log.tmp
+wavin.json
+kontrol.jpg
+cifre/
+__pycache__/

@@ -1,0 +1,11 @@
+{
+  "kr_pr_m3": 14.84,
+  "fast_kr_pr_maaned": 239.10,
+  "noter": {
+    "gas_andel_energi_kr_pr_m3_inkl_moms": 10.3844,
+    "evida_pr_m3_inkl_moms": "volumentarif 0,1340 + CO2 1,9420 + naturgas 1,3830 + NOx 0,0100 + nødforsyning 0,0936 = 3,5626 ekskl. moms = 4,4533 inkl. moms",
+    "fast_pr_maaned_inkl_moms": "Andel abonnement 20,00 + betalingsservice 8,00 + Evida (kapacitet 224,68 + grundpris 193,25 + måler 88,72 pr. kvartal ekskl. moms) 211,10 = 239,10",
+    "kilde": "Andel Energi regning okt. 2026 + Evida aconto 4. kvt. 2026",
+    "husk": "Andel MånedsGas-prisen skifter hver måned - ret gas-prisen og kr_pr_m3 når ny regning kommer"
+  }
+}

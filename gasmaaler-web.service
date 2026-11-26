@@ -1,0 +1,13 @@
+[Unit]
+Description=Gasmaaler dashboard
+After=network-online.target
+
+[Service]
+User=mathias
+WorkingDirectory=/home/mathias/gasmaaler
+ExecStart=/home/mathias/gasmaaler/venv/bin/python3 dashboard.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
