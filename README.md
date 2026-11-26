@@ -6,7 +6,7 @@ gemmer forbruget og viser det på et dashboard sammen med pris og gulvvarme (Wav
 ## Installation (ny Pi eller forfra)
 
 ```bash
-git clone https://github.com/<BRUGERNAVN>/gasmaaler.git ~/gasmaaler
+git clone https://github.com/mathiaslauritzen/gasmaaler.git ~/gasmaaler
 cd ~/gasmaaler
 ./install.sh
 ```
