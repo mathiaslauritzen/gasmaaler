@@ -35,6 +35,7 @@
   svg text { fill: var(--text-secondary); font-size: 11px; }
   .bar { fill: var(--series-1); }
   .bar.hl { opacity: .75; }
+  .bar.est { fill-opacity: .4; }
   .hit { fill: transparent; cursor: pointer; }
   .tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
          border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 12px;
@@ -70,6 +71,7 @@
     <div class="card tile"><div class="lbl">Forventet denne måned</div><div class="val" id="md">–</div><div class="sm" id="mdm3"></div></div>
   </div>
   <div class="note" id="prognose"></div>
+  <div class="status" style="margin:-8px 0 12px">Lyse søjler er estimeret: perioder uden aflæsning (fx slukket lys) er fordelt jævnt.</div>
 
   <div class="charts">
     <div class="card">
@@ -116,7 +118,7 @@ function barChart(svg, rows, enhed, krPr, tekst) {
     if (r.m3) {
       const h = H - B - y(r.m3), r4 = Math.min(4, w / 2, h);
       const x0 = x + 1, y0 = y(r.m3), yb = H - B;
-      s += `<path class="bar" data-i="${i}" d="M${x0},${yb} V${y0+r4} Q${x0},${y0} ${x0+r4},${y0} H${x0+w-r4} Q${x0+w},${y0} ${x0+w},${y0+r4} V${yb} Z"/>`;
+      s += `<path class="bar${r.estimeret ? " est" : ""}" data-i="${i}" d="M${x0},${yb} V${y0+r4} Q${x0},${y0} ${x0+r4},${y0} H${x0+w-r4} Q${x0+w},${y0} ${x0+w},${y0+r4} V${yb} Z"/>`;
     }
     const every = Math.max(1, Math.ceil(rows.length / 8));
     if (i % every === 0) s += `<text x="${x + bw/2}" y="${H-6}" text-anchor="middle">${r.label}</text>`;
@@ -130,7 +132,7 @@ function barChart(svg, rows, enhed, krPr, tekst) {
       tip.style.display = "block";
       tip.innerHTML = r.m3 == null ? `<b>${r.label}</b> · ingen data`
         : tekst ? `<b>${r.label}</b> · ${tekst(r.m3)}`
-        : `<b>${r.label}${enhed}</b> · ${fmt(r.m3, 2)} m³ · ${kr(r.m3 * krPr)}`;
+        : `<b>${r.label}${enhed}</b> · ${fmt(r.m3, 2)} m³ · ${kr(r.m3 * krPr)}` + (r.estimeret ? " · <i>estimeret (ingen billeder)</i>" : "");
       const venstre = e.clientX + 12 + tip.offsetWidth > window.innerWidth;
       tip.style.left = (venstre ? e.clientX - 12 - tip.offsetWidth : e.clientX + 12) + "px";
       tip.style.top = (e.clientY - 34) + "px";

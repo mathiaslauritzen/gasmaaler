@@ -14,10 +14,29 @@ def godkendte(fra):
     return [(datetime.fromisoformat(t), m) for t, m in rows]
 
 
+HUL = timedelta(minutes=15)  # længere uden aflæsning = hul (fx slukket lys)
+
+
 def stand_ved(rows, t):
-    """Seneste målerstand ved tidspunkt t (eller None)."""
+    """Målerstand ved tidspunkt t. Mellem to aflæsninger regnes der en jævn linje,
+    så forbrug i et hul (fx om natten uden lys) fordeles jævnt over hullet
+    i stedet for at komme som én stor top, når lyset tændes igen."""
     i = bisect.bisect_right(rows, (t, float("inf")))
-    return rows[i - 1][1] if i else None
+    if i == 0:
+        return None
+    if i == len(rows):
+        return rows[-1][1]
+    (t0, m0), (t1, m1) = rows[i - 1], rows[i]
+    andel = (t - t0).total_seconds() / max((t1 - t0).total_seconds(), 1)
+    return m0 + (m1 - m0) * andel
+
+
+def i_hul(rows, start, slut):
+    """Ligger perioden (helt eller delvist) i et hul uden aflæsninger?"""
+    i = bisect.bisect_right(rows, (start, float("inf")))
+    j = bisect.bisect_left(rows, (slut, float("-inf")))
+    punkter = [rows[k][0] for k in range(max(i - 1, 0), min(j + 1, len(rows)))]
+    return any(b - a > HUL for a, b in zip(punkter, punkter[1:]))
 
 
 def forbrug_i_spand(rows, start, slut):
@@ -28,6 +47,12 @@ def forbrug_i_spand(rows, start, slut):
     if a is None:  # ingen data før start: brug første måling i spanden
         a = rows[0][1]
     return round(max(b - a, 0), 3)
+
+
+def spand(rows, label, start, slut):
+    return {"label": label, "m3": forbrug_i_spand(rows, start, slut),
+            # Kun korte søjler markeres – et døgn har altid en nat uden lys
+            "estimeret": slut - start <= timedelta(hours=6) and i_hul(rows, start, slut)}
 
 
 # Periode-knapper: timer tilbage -> søjlebredde i minutter
@@ -58,13 +83,13 @@ def data():
     for i in range(antal):
         s = start + timedelta(minutes=bredde * i)
         label = (UGEDAG[s.weekday()] + " " if periode > 24 else "") + s.strftime("%H:%M")
-        timer.append({"label": label, "m3": forbrug_i_spand(rows, s, s + timedelta(minutes=bredde))})
+        timer.append(spand(rows, label, s, s + timedelta(minutes=bredde)))
 
     # Forbrug pr. dag, seneste 14 dage
     dage = []
     for i in range(13, -1, -1):
         s = midnat - timedelta(days=i)
-        dage.append({"label": s.strftime("%d/%m"), "m3": forbrug_i_spand(rows, s, s + timedelta(days=1))})
+        dage.append(spand(rows, s.strftime("%d/%m"), s, s + timedelta(days=1)))
 
     # Prognose ud fra de seneste (op til) 24 timer
     sidste24 = [(t, m) for t, m in rows if t >= nu - timedelta(hours=24)]
