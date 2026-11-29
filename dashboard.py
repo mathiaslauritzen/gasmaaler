@@ -64,7 +64,7 @@ def data():
     pris = json.load(open("pris.json"))
     kr, fast = pris["kr_pr_m3"], pris["fast_kr_pr_maaned"]
     nu = datetime.now()
-    rows = godkendte(nu - timedelta(days=15))
+    rows = godkendte(nu - timedelta(days=35))
     if not rows:
         return jsonify({"fejl": "Ingen data endnu"})
 
@@ -91,12 +91,20 @@ def data():
         s = midnat - timedelta(days=i)
         dage.append(spand(rows, s.strftime("%d/%m"), s, s + timedelta(days=1)))
 
-    # Prognose ud fra de seneste (op til) 24 timer
-    sidste24 = [(t, m) for t, m in rows if t >= nu - timedelta(hours=24)]
-    t0, m0 = sidste24[0]
+    # Døgnforbrug = gennemsnit af de seneste (op til) 7 dage
+    t0, m0 = next((t, m) for t, m in rows if t >= nu - timedelta(days=7))
     timer_data = (seneste_t - t0).total_seconds() / 3600
     pr_doegn = (seneste - m0) / timer_data * 24 if timer_data > 0.5 else 0
+
+    # Måned = faktisk målt forbrug denne måned + gennemsnit × de dage der mangler
+    # (både resten af måneden og evt. dage i starten, før målingerne begyndte)
+    md_start = nu.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     dage_md = calendar.monthrange(nu.year, nu.month)[1]
+    md_slut = md_start + timedelta(days=dage_md)
+    maalt_fra = max(md_start, rows[0][0])
+    maalt_md = forbrug_i_spand(rows, maalt_fra, nu) or 0
+    mangler_dage = ((maalt_fra - md_start) + (md_slut - nu)).total_seconds() / 86400
+    maaned_m3 = maalt_md + pr_doegn * mangler_dage
 
     i_dag = forbrug_i_spand(rows, midnat, nu) or 0
     sidste_time = forbrug_i_spand(rows, nu - timedelta(hours=1), nu) or 0
@@ -133,7 +141,8 @@ def data():
         "i_dag_m3": i_dag, "i_dag_kr": i_dag * kr,
         "sidste_time_m3": sidste_time, "sidste_time_kr": sidste_time * kr,
         "doegn_m3": pr_doegn, "doegn_kr": pr_doegn * kr + fast * 12 / 365,
-        "maaned_m3": pr_doegn * dage_md, "maaned_kr": pr_doegn * dage_md * kr + fast,
+        "maaned_m3": maaned_m3, "maaned_kr": maaned_m3 * kr + fast,
+        "maalt_md_m3": maalt_md, "maalt_dage": round((nu - maalt_fra).total_seconds() / 86400, 1),
         "prognose_timer": round(timer_data, 1),
         "kr_pr_m3": kr, "fast": fast,
         "timer": timer, "dage": dage, "bredde": bredde, "periode": periode,
