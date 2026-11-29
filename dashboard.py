@@ -150,6 +150,88 @@ def data():
     })
 
 
+def gennemsnit(v):
+    return sum(v) / len(v) if v else None
+
+
+@app.route("/api/analyse")
+def analyse():
+    """Varmeanalyse: gasforbrug pr. døgn sat op mod ude- og indetemperatur.
+    Bruges til at beregne husets varmetab og dimensionere en varmepumpe."""
+    hus = json.load(open("hus.json"))
+    kr = json.load(open("pris.json"))["kr_pr_m3"]
+    kwh_m3, eta = hus["gas_kwh_pr_m3"], hus["kedel_virkningsgrad"]
+    nu = datetime.now()
+    rows = godkendte(nu - timedelta(days=400))
+    db = sqlite3.connect("gas.db")
+    try:
+        vejr = db.execute("SELECT tid, temp, prognose FROM vejr ORDER BY tid").fetchall()
+    except sqlite3.OperationalError:
+        vejr = []
+    try:
+        inde = dict(db.execute(
+            "SELECT substr(tid,1,10), AVG(luft) FROM rum WHERE luft IS NOT NULL GROUP BY substr(tid,1,10)").fetchall())
+    except sqlite3.OperationalError:
+        inde = {}
+
+    ude_dag, ude_timer = {}, []
+    for tid, temp, prog in vejr:
+        ude_dag.setdefault(tid[:10], []).append(temp)
+        ude_timer.append({"tid": tid, "temp": temp, "prognose": bool(prog)})
+
+    # Hele døgn med gasmålinger før og efter
+    dage = []
+    if rows:
+        d = rows[0][0].replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+        while d + timedelta(days=1) <= rows[-1][0]:
+            m3 = forbrug_i_spand(rows, d, d + timedelta(days=1))
+            key = d.strftime("%Y-%m-%d")
+            ude = gennemsnit(ude_dag.get(key, []))
+            ind = inde.get(key) or hus["inde_temp"]
+            if m3 is not None and ude is not None:
+                kwh = m3 * kwh_m3 * eta
+                dage.append({"dato": key, "m3": round(m3, 2), "kwh": round(kwh, 1),
+                             "kw": round(kwh / 24, 2), "ude": round(ude, 1),
+                             "inde": round(ind, 1), "dt": round(ind - ude, 1)})
+            d += timedelta(days=1)
+
+    # Lineær model: gennemsnitlig varmeeffekt (kW) = H × (inde - ude) + grundlast
+    model = None
+    if len(dage) >= 5:
+        xs, ys = [g["dt"] for g in dage], [g["kw"] for g in dage]
+        mx, my = gennemsnit(xs), gennemsnit(ys)
+        sxx = sum((x - mx) ** 2 for x in xs)
+        if sxx > 0 and max(xs) - min(xs) >= 3:
+            H = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+            B = my - H * mx
+            ss_tot = sum((y - my) ** 2 for y in ys)
+            ss_res = sum((y - (H * x + B)) ** 2 for x, y in zip(xs, ys))
+            dim_dt = hus["inde_temp"] - hus["dim_ude_temp"]
+            model = {"H_w_pr_k": round(H * 1000), "grundlast_kw": round(B, 2),
+                     "r2": round(1 - ss_res / ss_tot, 2) if ss_tot else None,
+                     "varmebehov_dim_kw": round(H * dim_dt + B, 1),
+                     "rumvarme_dim_kw": round(H * dim_dt, 1),
+                     "dim_ude": hus["dim_ude_temp"], "inde": hus["inde_temp"]}
+
+    # Prognose for de næste 7 dage ud fra vejrudsigten
+    prognose = []
+    for i in range(1, 8):
+        key = (nu + timedelta(days=i)).strftime("%Y-%m-%d")
+        ude = gennemsnit(ude_dag.get(key, []))
+        if ude is None:
+            continue
+        p = {"dato": key, "ude": round(ude, 1)}
+        if model:
+            kw = max(model["H_w_pr_k"] / 1000 * (hus["inde_temp"] - ude) + model["grundlast_kw"], 0)
+            p["m3"] = round(kw * 24 / (kwh_m3 * eta), 1)
+            p["kr"] = round(p["m3"] * kr)
+        prognose.append(p)
+
+    return jsonify({"dage": dage, "model": model, "prognose": prognose,
+                    "vejr": [v for v in ude_timer if v["tid"] >= (nu - timedelta(days=7)).isoformat()],
+                    "antal_dage": len(dage), "kwh_m3": kwh_m3, "eta": eta})
+
+
 @app.route("/billede")
 def billede():
     fil = sorted(glob.glob("billeder/*.jpg"))[-1]

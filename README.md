@@ -38,5 +38,9 @@ Den automatiske aflæsning springer selv over, mens sigtet kører – ingen paus
   aflæser med to AI-modeller fra AI-on-the-edge, frasorterer uskarpe/urealistiske tal, gemmer i `gas.db`.
 - `wavin_hent.py` – henter rumtemperaturer fra Wavin Sentio hvert 5. minut (kun læsning).
 - `dashboard.py` + `dashboard.html` – webside med nøgletal, pris og grafer.
+- `vejr_hent.py` – henter udetemperatur for Virum fra Open-Meteo hver time (målt + 7 dages udsigt).
+- `hus.json` – husets data til varmeanalysen (kWh pr. m³ gas, kedlens virkningsgrad, dimensionerende temperatur).
+- Dashboardets afsnit "Varme & vejr" beregner husets varmetab (W/K) og varmebehov ved −12 °C ud fra
+  gasforbrug, ude- og indetemperatur – grundlag for at dimensionere en luft/vand-varmepumpe.
 - `pris.json` – din gaspris inkl. moms (opdatér når Andel-prisen skifter).
 - `cifre.json` + `reference.png` – hvor tal-hjulene sidder (laves af `kalibrer.py`).

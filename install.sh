@@ -32,9 +32,12 @@ crontab - << EOF
 # Gasmåler – styres af install.sh (ret her og kør install.sh igen)
 * * * * * cd $DIR && $PY maal.py >> log.txt 2>&1
 */5 * * * * cd $DIR && [ -f wavin.json ] && $PY wavin_hent.py >> wavin_log.txt 2>&1
+7 * * * * cd $DIR && $PY vejr_hent.py >> vejr_log.txt 2>&1
 0 3 * * * find $DIR/billeder -name "*.jpg" -mtime +2 -delete
 0 4 * * 0 cd $DIR && tail -n 20000 log.txt > log.tmp && mv log.tmp log.txt
 EOF
+
+$PY vejr_hent.py 7 || echo "(vejrdata kunne ikke hentes nu – prøver igen næste time)"
 
 echo
 echo "Færdig! Dashboard: http://$(hostname).local:5000   Sigte: python3 sigte.py -> port 5001"

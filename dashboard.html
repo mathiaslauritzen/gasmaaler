@@ -85,6 +85,26 @@
     <div class="card"><h2>Forbrug pr. dag – seneste 14 dage (m³)</h2><svg id="c_dage" width="100%" height="200"></svg></div>
   </div>
 
+
+  <h1 style="margin-top:8px">Varme & vejr</h1>
+  <div class="sub" id="v_sub">Udetemperatur for Virum fra Open-Meteo. Bruges til at beregne husets varmetab – grundlag for at dimensionere en varmepumpe.</div>
+
+  <div class="card" style="margin-bottom:12px"><h2>Udetemperatur – seneste 7 dage og prognose (°C)</h2>
+    <svg id="c_temp" width="100%" height="180"></svg>
+    <div class="status">Fuld linje = målt · stiplet = vejrudsigt</div></div>
+
+  <div class="tiles" id="v_tiles"></div>
+  <div class="note" id="v_note"></div>
+
+  <div class="charts">
+    <div class="card"><h2>Varmeeffekt pr. døgn mod temperaturforskel (inde − ude)</h2>
+      <svg id="c_scatter" width="100%" height="240"></svg>
+      <div class="status">Hver prik er ét døgn. Linjen er husets beregnede varmetab.</div></div>
+    <div class="card" id="v_progkort"><h2>Forventet forbrug ud fra vejrudsigten</h2>
+      <table class="rum"><thead><tr><th>Dag</th><th>Ude</th><th>m³</th><th>Kr</th></tr></thead><tbody id="v_prog"></tbody></table></div>
+    <div class="card"><h2>Døgn brugt i beregningen</h2>
+      <table class="rum"><thead><tr><th>Dato</th><th>m³</th><th>kWh varme</th><th>Gns. kW</th><th>Ude</th><th>Inde</th></tr></thead><tbody id="v_dage"></tbody></table></div>
+  </div>
   <div class="card" id="rumkort" style="display:none; margin-bottom:16px">
     <h2 id="rumtitel">Gulvvarme</h2>
     <table class="rum"><thead><tr><th>Rum</th><th>Luft</th><th>Gulv</th><th>Ønsket</th><th>Fugt</th><th>Status</th></tr></thead>
@@ -194,7 +214,93 @@ async function opdater() {
 }
 opdater();
 setInterval(opdater, 60000);
-window.addEventListener("resize", () => last && opdater());
+
+function lineChart(svg, pts) {
+  const W = svg.clientWidth, H = +svg.getAttribute("height"), L = 40, R = 8, T = 10, B = 24;
+  if (!pts.length) { svg.innerHTML = ""; return; }
+  const ts = pts.map(p => new Date(p.tid).getTime()), vs = pts.map(p => p.temp);
+  const t0 = Math.min(...ts), t1 = Math.max(...ts);
+  const lo = Math.floor(Math.min(...vs, 0) / 5) * 5, hi = Math.ceil(Math.max(...vs, 5) / 5) * 5;
+  const x = t => L + (W - L - R) * (t - t0) / (t1 - t0 || 1), y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  let s = "";
+  for (let v = lo; v <= hi; v += 5) {
+    s += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  }
+  const nu = Date.now();
+  s += `<line x1="${x(nu)}" x2="${x(nu)}" y1="${T}" y2="${H-B}" stroke="var(--text-secondary)" stroke-dasharray="2 3"/>`;
+  for (let d = new Date(t0); d.getTime() <= t1; d.setDate(d.getDate() + 1)) {
+    d.setHours(0, 0, 0, 0); if (d.getTime() < t0) continue;
+    s += `<text x="${x(d.getTime())}" y="${H-6}" text-anchor="middle">${d.getDate()}/${d.getMonth()+1}</text>`;
+  }
+  const path = sel => sel.map((p, i) => (i ? "L" : "M") + x(new Date(p.tid).getTime()).toFixed(1) + "," + y(p.temp).toFixed(1)).join("");
+  const maalt = pts.filter(p => !p.prognose), prog = pts.filter(p => p.prognose);
+  if (maalt.length && prog.length) prog.unshift(maalt[maalt.length - 1]);
+  s += `<path d="${path(maalt)}" fill="none" stroke="var(--series-1)" stroke-width="2"/>`;
+  s += `<path d="${path(prog)}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-dasharray="5 4"/>`;
+  s += `<rect class="hit" x="${L}" y="${T}" width="${W-L-R}" height="${H-T-B}"/>`;
+  svg.innerHTML = s;
+  const hit = svg.querySelector(".hit");
+  hit.addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect(), t = t0 + (e.clientX - r.left - L) / (W - L - R) * (t1 - t0);
+    let best = pts[0]; for (const p of pts) if (Math.abs(new Date(p.tid) - t) < Math.abs(new Date(best.tid) - t)) best = p;
+    const d = new Date(best.tid);
+    tip.style.display = "block"; tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY - 34) + "px";
+    tip.innerHTML = `<b>${d.getDate()}/${d.getMonth()+1} kl. ${String(d.getHours()).padStart(2,"0")}</b> · ${fmt(best.temp, 1)} °C${best.prognose ? " · <i>udsigt</i>" : ""}`;
+  });
+  hit.addEventListener("mouseleave", () => tip.style.display = "none");
+}
+
+function scatter(svg, dage, model) {
+  const W = svg.clientWidth, H = +svg.getAttribute("height"), L = 40, R = 8, T = 10, B = 28;
+  if (!dage.length) { svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">Ingen hele døgn endnu</text>`; return; }
+  const xmax = Math.max(35, ...dage.map(d => d.dt)), ymax = Math.max(1, ...dage.map(d => d.kw)) * 1.2;
+  const x = v => L + (W - L - R) * v / xmax, y = v => T + (H - T - B) * (1 - v / ymax);
+  let s = "";
+  const ys = ymax <= 2 ? 0.5 : ymax <= 5 ? 1 : 2;
+  for (let v = 0; v <= ymax; v += ys) s += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${fmt(v, ys < 1 ? 1 : 0)}</text>`;
+  for (let v = 0; v <= xmax; v += 5) s += `<text x="${x(v)}" y="${H-12}" text-anchor="middle">${v}</text>`;
+  s += `<text x="${W-R}" y="${H-1}" text-anchor="end">°C forskel</text><text x="${L}" y="${T-1}" >kW</text>`;
+  if (model) {
+    const f = v => model.H_w_pr_k / 1000 * v + model.grundlast_kw;
+    const xe = f(xmax) > ymax ? (ymax - model.grundlast_kw) / (model.H_w_pr_k / 1000) : xmax;
+    s += `<line x1="${x(0)}" y1="${y(f(0))}" x2="${x(xe)}" y2="${y(f(xe))}" stroke="var(--text-secondary)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  }
+  dage.forEach((d, i) => s += `<circle class="pt" data-i="${i}" cx="${x(d.dt)}" cy="${y(d.kw)}" r="6" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`);
+  svg.innerHTML = s;
+  svg.querySelectorAll(".pt").forEach(el => {
+    const d = dage[el.dataset.i];
+    el.addEventListener("mousemove", e => {
+      tip.style.display = "block"; tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY - 34) + "px";
+      tip.innerHTML = `<b>${d.dato}</b> · ${fmt(d.kw, 2)} kW · ude ${fmt(d.ude, 1)} °C · inde ${fmt(d.inde, 1)} °C · ${fmt(d.m3, 1)} m³`;
+    });
+    el.addEventListener("mouseleave", () => tip.style.display = "none");
+  });
+}
+
+async function opdaterAnalyse() {
+  const a = await (await fetch("/api/analyse")).json();
+  lineChart(document.getElementById("c_temp"), a.vejr);
+  scatter(document.getElementById("c_scatter"), a.dage, a.model);
+  const m = a.model, tile = (l, v, sm) => `<div class="card tile"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
+  document.getElementById("v_tiles").innerHTML = m ?
+    tile("Varmetab", `${fmt(m.H_w_pr_k, 0)} W/K`, "effekt pr. grads forskel") +
+    tile("Grundforbrug", `${fmt(m.grundlast_kw, 2)} kW`, "varmt vand, tab m.m.") +
+    tile(`Varmebehov ved ${m.dim_ude} °C`, `${fmt(m.varmebehov_dim_kw, 1)} kW`, `heraf rumvarme ${fmt(m.rumvarme_dim_kw, 1)} kW`) +
+    tile("Modellens sikkerhed", m.r2 == null ? "–" : `R² ${fmt(m.r2, 2)}`, `${a.antal_dage} døgn`) : "";
+  document.getElementById("v_note").textContent = m
+    ? `Beregnet med ${fmt(a.kwh_m3, 1)} kWh/m³ og kedelvirkningsgrad ${fmt(a.eta * 100, 0)} % (ret i hus.json). Vejledende – få en varmetabsberegning før køb af varmepumpe.`
+    : `Modellen beregnes, når der er mindst 5 hele døgn med forskelligt vejr (nu: ${a.antal_dage}).`;
+  document.getElementById("v_prog").innerHTML = a.prognose.map(p =>
+    `<tr><td>${p.dato.slice(8)}/${+p.dato.slice(5,7)}</td><td>${fmt(p.ude, 1)}°</td><td>${p.m3 == null ? "–" : fmt(p.m3, 1)}</td><td>${p.kr == null ? "–" : p.kr}</td></tr>`).join("")
+    || `<tr><td colspan="4">Ingen vejrudsigt endnu</td></tr>`;
+  document.getElementById("v_dage").innerHTML = a.dage.slice().reverse().map(d =>
+    `<tr><td>${d.dato}</td><td>${fmt(d.m3, 1)}</td><td>${fmt(d.kwh, 0)}</td><td>${fmt(d.kw, 2)}</td><td>${fmt(d.ude, 1)}°</td><td>${fmt(d.inde, 1)}°</td></tr>`).join("")
+    || `<tr><td colspan="6">Ingen hele døgn endnu</td></tr>`;
+}
+opdaterAnalyse();
+setInterval(opdaterAnalyse, 600000);
+
+window.addEventListener("resize", () => { last && opdater(); opdaterAnalyse(); });
 </script>
 </body>
 </html>

@@ -1,0 +1,14 @@
+{
+  "lat": 55.796,
+  "lon": 12.474,
+  "gas_kwh_pr_m3": 11.0,
+  "kedel_virkningsgrad": 0.90,
+  "inde_temp": 21,
+  "dim_ude_temp": -12,
+  "noter": {
+    "gas_kwh_pr_m3": "Energiindhold i naturgas (nedre brændværdi). Ret evt. til værdien fra Evida-regningen.",
+    "kedel_virkningsgrad": "Hvor stor en del af gassens energi der bliver til varme i huset. Kondenserende kedel ca. 0,90-0,95, ældre kedel ca. 0,80-0,85.",
+    "inde_temp": "Bruges hvis der ikke er gulvvarme-data for en dag.",
+    "dim_ude_temp": "Dimensionerende udetemperatur i Danmark (DS 418)."
+  }
+}
