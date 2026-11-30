@@ -23,6 +23,7 @@ chmod 600 wavin.json
 | Hvad | Kommando (i `~/gasmaaler`) |
 |---|---|
 | Dashboard | http://gasmaaler.local:5000 |
+| Varmepumpe-beregner | http://gasmaaler.local:5000/varmepumpe |
 | Hent nyeste kode | `./opdater.sh` |
 | Se seneste aflæsninger | `tail -5 log.txt` |
 | Stil kameraet (live) | `venv/bin/python3 sigte.py` → http://gasmaaler.local:5001, stop med control + C |
@@ -38,6 +39,7 @@ Den automatiske aflæsning springer selv over, mens sigtet kører – ingen paus
   aflæser med to AI-modeller fra AI-on-the-edge, frasorterer uskarpe/urealistiske tal, gemmer i `gas.db`.
 - `wavin_hent.py` – henter rumtemperaturer fra Wavin Sentio hvert 5. minut (kun læsning).
 - `dashboard.py` + `dashboard.html` – webside med nøgletal, pris og grafer.
+- `varmepumpe.html` – hvad en luft-til-vand varmepumpe ville have kostet i stedet for gas.
 - `vejr_hent.py` – henter udetemperatur for Virum fra Open-Meteo hver time (målt + 7 dages udsigt).
 - `hus.json` – husets data til varmeanalysen (kWh pr. m³ gas, kedlens virkningsgrad, dimensionerende temperatur).
 - Dashboardets afsnit "Varme & vejr" beregner husets varmetab (W/K) og varmebehov ved −12 °C ud fra

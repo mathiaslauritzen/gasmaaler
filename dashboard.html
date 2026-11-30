@@ -54,13 +54,15 @@
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--text-secondary); opacity: .4; }
   .dot.on { background: var(--series-1); opacity: 1; }
   .note { color: var(--warn); font-size: 12px; margin-top: 6px; }
+  a.link { color: var(--series-1); font-size: 13px; text-decoration: none; }
+  tr.ud td { color: var(--text-secondary); text-decoration: line-through; }
   .status { font-size: 12px; color: var(--text-secondary); }
 </style>
 </head>
 <body>
 <div class="viz-root">
 <div class="wrap">
-  <h1>Gasforbrug</h1>
+  <div class="head" style="margin-bottom:4px"><h1>Gasforbrug</h1><a class="link" href="/varmepumpe">Hvad ville en varmepumpe have kostet? →</a></div>
   <div class="sub" id="sub">Henter data…</div>
 
   <div class="tiles">
@@ -71,7 +73,8 @@
     <div class="card tile"><div class="lbl">Forventet denne måned</div><div class="val" id="md">–</div><div class="sm" id="mdm3"></div></div>
   </div>
   <div class="note" id="prognose"></div>
-  <div class="status" style="margin:-8px 0 12px">Lyse søjler er estimeret: perioder uden aflæsning (fx slukket lys) er fordelt jævnt.</div>
+  <div class="status" style="margin:4px 0 4px">Lyse søjler er estimeret: perioder uden aflæsning (slukket lys eller slukket Pi) er fordelt jævnt.</div>
+  <div class="status" id="nedbrud" style="margin:0 0 12px"></div>
 
   <div class="charts">
     <div class="card">
@@ -152,7 +155,8 @@ function barChart(svg, rows, enhed, krPr, tekst) {
       tip.style.display = "block";
       tip.innerHTML = r.m3 == null ? `<b>${r.label}</b> · ingen data`
         : tekst ? `<b>${r.label}</b> · ${tekst(r.m3)}`
-        : `<b>${r.label}${enhed}</b> · ${fmt(r.m3, 2)} m³ · ${kr(r.m3 * krPr)}` + (r.estimeret ? " · <i>estimeret (ingen billeder)</i>" : "");
+        : `<b>${r.label}${enhed}</b> · ${fmt(r.m3, 2)} m³ · ${kr(r.m3 * krPr)}` + (r.nede_min >= 5 ? ` · <i>Pi slukket ${r.nede_min >= 90 ? fmt(r.nede_min / 60, 1) + " t" : r.nede_min + " min"} – fordelt jævnt</i>`
+             : r.estimeret ? " · <i>estimeret (ingen billeder)</i>" : "");
       const venstre = e.clientX + 12 + tip.offsetWidth > window.innerWidth;
       tip.style.left = (venstre ? e.clientX - 12 - tip.offsetWidth : e.clientX + 12) + "px";
       tip.style.top = (e.clientY - 34) + "px";
@@ -197,6 +201,8 @@ async function opdater() {
     `I dag: ${d.godkendt_i_dag} godkendte aflæsninger, ${d.afvist_i_dag} afviste`;
   document.getElementById("t_titel").textContent =
     `Forbrug pr. ${BREDDE_TXT[d.bredde] || d.bredde + " min"} (m³)`;
+  document.getElementById("nedbrud").textContent = (d.nedbrud || []).map(n =>
+    `Pi slukket ${n.fra} – ${n.til} (${fmt(n.timer, 1)} t): ${fmt(n.m3, 2)} m³ fordelt jævnt.`).join(" ");
   barChart(document.getElementById("c_timer"), d.timer, "", d.kr_pr_m3);
   barChart(document.getElementById("c_dage"), d.dage, "", d.kr_pr_m3);
   if (d.rum_nu && d.rum_nu.length) {
@@ -280,7 +286,7 @@ function scatter(svg, dage, model) {
 async function opdaterAnalyse() {
   const a = await (await fetch("/api/analyse")).json();
   lineChart(document.getElementById("c_temp"), a.vejr);
-  scatter(document.getElementById("c_scatter"), a.dage, a.model);
+  scatter(document.getElementById("c_scatter"), a.dage.filter(d => !d.udeladt), a.model);
   const m = a.model, tile = (l, v, sm) => `<div class="card tile"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
   document.getElementById("v_tiles").innerHTML = m ?
     tile("Varmetab", `${fmt(m.H_w_pr_k, 0)} W/K`, "effekt pr. grads forskel") +
@@ -290,11 +296,13 @@ async function opdaterAnalyse() {
   document.getElementById("v_note").textContent = m
     ? `Beregnet med ${fmt(a.kwh_m3, 1)} kWh/m³ og kedelvirkningsgrad ${fmt(a.eta * 100, 0)} % (ret i hus.json). Vejledende – få en varmetabsberegning før køb af varmepumpe.`
     : `Modellen beregnes, når der er mindst 5 hele døgn med forskelligt vejr (nu: ${a.antal_dage}).`;
+  if (a.haendelser.length) document.getElementById("v_note").textContent +=
+    " Ændringer i huset: " + a.haendelser.map(h => `${h.dato}: ${h.tekst}`).join(" · ");
   document.getElementById("v_prog").innerHTML = a.prognose.map(p =>
     `<tr><td>${p.dato.slice(8)}/${+p.dato.slice(5,7)}</td><td>${fmt(p.ude, 1)}°</td><td>${p.m3 == null ? "–" : fmt(p.m3, 1)}</td><td>${p.kr == null ? "–" : p.kr}</td></tr>`).join("")
     || `<tr><td colspan="4">Ingen vejrudsigt endnu</td></tr>`;
   document.getElementById("v_dage").innerHTML = a.dage.slice().reverse().map(d =>
-    `<tr><td>${d.dato}</td><td>${fmt(d.m3, 1)}</td><td>${fmt(d.kwh, 0)}</td><td>${fmt(d.kw, 2)}</td><td>${fmt(d.ude, 1)}°</td><td>${fmt(d.inde, 1)}°</td></tr>`).join("")
+    `<tr${d.udeladt ? ` class="ud" title="Udeladt: Pi slukket ${d.nede_min} min – fyret var måske slukket"` : ""}><td>${d.dato}</td><td>${fmt(d.m3, 1)}</td><td>${fmt(d.kwh, 0)}</td><td>${fmt(d.kw, 2)}</td><td>${fmt(d.ude, 1)}°</td><td>${fmt(d.inde, 1)}°</td></tr>`).join("")
     || `<tr><td colspan="6">Ingen hele døgn endnu</td></tr>`;
 }
 opdaterAnalyse();

@@ -49,10 +49,27 @@ def forbrug_i_spand(rows, start, slut):
     return round(max(b - a, 0), 3)
 
 
-def spand(rows, label, start, slut):
-    return {"label": label, "m3": forbrug_i_spand(rows, start, slut),
-            # Kun korte søjler markeres – et døgn har altid en nat uden lys
-            "estimeret": slut - start <= timedelta(hours=6) and i_hul(rows, start, slut)}
+def nedbrud(fra):
+    """Perioder hvor Pi'en var slukket/nede: ingen rækker overhovedet i databasen
+    (heller ikke afviste). Mørke nætter giver stadig afviste rækker, så de tæller ikke."""
+    db = sqlite3.connect("gas.db")
+    tider = [datetime.fromisoformat(t) for (t,) in db.execute(
+        "SELECT tid FROM maalinger WHERE tid >= ? ORDER BY tid", (fra.isoformat(timespec="seconds"),))]
+    return [(a, b) for a, b in zip(tider, tider[1:]) if b - a > HUL]
+
+
+def nede_min(nede, start, slut):
+    """Minutter af perioden hvor Pi'en var nede."""
+    s = sum(max((min(b, slut) - max(a, start)).total_seconds(), 0) for a, b in nede)
+    return round(s / 60)
+
+
+def spand(rows, label, start, slut, nede=()):
+    nm = nede_min(nede, start, slut)
+    return {"label": label, "m3": forbrug_i_spand(rows, start, slut), "nede_min": nm,
+            # Korte søjler i et hul markeres; hele døgn kun hvis Pi'en var nede over en time
+            # (et døgn har altid en nat uden lys)
+            "estimeret": (slut - start <= timedelta(hours=6) and i_hul(rows, start, slut)) or nm >= 60}
 
 
 # Periode-knapper: timer tilbage -> søjlebredde i minutter
@@ -67,6 +84,7 @@ def data():
     rows = godkendte(nu - timedelta(days=35))
     if not rows:
         return jsonify({"fejl": "Ingen data endnu"})
+    nede = nedbrud(nu - timedelta(days=35))
 
     seneste_t, seneste = rows[-1]
     midnat = nu.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -83,13 +101,13 @@ def data():
     for i in range(antal):
         s = start + timedelta(minutes=bredde * i)
         label = (UGEDAG[s.weekday()] + " " if periode > 24 else "") + s.strftime("%H:%M")
-        timer.append(spand(rows, label, s, s + timedelta(minutes=bredde)))
+        timer.append(spand(rows, label, s, s + timedelta(minutes=bredde), nede))
 
     # Forbrug pr. dag, seneste 14 dage
     dage = []
     for i in range(13, -1, -1):
         s = midnat - timedelta(days=i)
-        dage.append(spand(rows, s.strftime("%d/%m"), s, s + timedelta(days=1)))
+        dage.append(spand(rows, s.strftime("%d/%m"), s, s + timedelta(days=1), nede))
 
     # Døgnforbrug = gennemsnit af de seneste (op til) 7 dage
     t0, m0 = next((t, m) for t, m in rows if t >= nu - timedelta(days=7))
@@ -147,6 +165,10 @@ def data():
         "kr_pr_m3": kr, "fast": fast,
         "timer": timer, "dage": dage, "bredde": bredde, "periode": periode,
         "godkendt_i_dag": godk, "afvist_i_dag": afvist,
+        "nedbrud": [{"fra": a.strftime("%d/%m %H:%M"), "til": b.strftime("%d/%m %H:%M"),
+                     "timer": round((b - a).total_seconds() / 3600, 1),
+                     "m3": forbrug_i_spand(rows, a, b)}
+                    for a, b in nede if b - a >= timedelta(hours=1)][-3:],
     })
 
 
@@ -163,6 +185,7 @@ def analyse():
     kwh_m3, eta = hus["gas_kwh_pr_m3"], hus["kedel_virkningsgrad"]
     nu = datetime.now()
     rows = godkendte(nu - timedelta(days=400))
+    nede = nedbrud(nu - timedelta(days=400))
     db = sqlite3.connect("gas.db")
     try:
         vejr = db.execute("SELECT tid, temp, prognose FROM vejr ORDER BY tid").fetchall()
@@ -190,15 +213,20 @@ def analyse():
             ind = inde.get(key) or hus["inde_temp"]
             if m3 is not None and ude is not None:
                 kwh = m3 * kwh_m3 * eta
+                nm = nede_min(nede, d, d + timedelta(days=1))
                 dage.append({"dato": key, "m3": round(m3, 2), "kwh": round(kwh, 1),
                              "kw": round(kwh / 24, 2), "ude": round(ude, 1),
-                             "inde": round(ind, 1), "dt": round(ind - ude, 1)})
+                             "inde": round(ind, 1), "dt": round(ind - ude, 1),
+                             # Var Pi'en nede over 1 time, var fyret måske også slukket
+                             # (fx under arbejde på varmeanlægget) – døgnet er ikke typisk
+                             "udeladt": nm >= 60, "nede_min": nm})
             d += timedelta(days=1)
 
     # Lineær model: gennemsnitlig varmeeffekt (kW) = H × (inde - ude) + grundlast
     model = None
-    if len(dage) >= 5:
-        xs, ys = [g["dt"] for g in dage], [g["kw"] for g in dage]
+    brug = [g for g in dage if not g["udeladt"]]
+    if len(brug) >= 5:
+        xs, ys = [g["dt"] for g in brug], [g["kw"] for g in brug]
         mx, my = gennemsnit(xs), gennemsnit(ys)
         sxx = sum((x - mx) ** 2 for x in xs)
         if sxx > 0 and max(xs) - min(xs) >= 3:
@@ -229,7 +257,45 @@ def analyse():
 
     return jsonify({"dage": dage, "model": model, "prognose": prognose,
                     "vejr": [v for v in ude_timer if v["tid"] >= (nu - timedelta(days=7)).isoformat()],
-                    "antal_dage": len(dage), "kwh_m3": kwh_m3, "eta": eta})
+                    "antal_dage": len(brug), "haendelser": hus.get("haendelser", []), "kwh_m3": kwh_m3, "eta": eta})
+
+
+@app.route("/api/varmepumpe")
+def varmepumpe_data():
+    """Timevis varmebehov i den målte periode + udetemperatur.
+    Selve varmepumpe-beregningen sker i browseren, så man kan skrue på antagelserne."""
+    hus = json.load(open("hus.json"))
+    pris = json.load(open("pris.json"))
+    kwh_m3, eta = hus["gas_kwh_pr_m3"], hus["kedel_virkningsgrad"]
+    nu = datetime.now()
+    rows = godkendte(nu - timedelta(days=60))
+    db = sqlite3.connect("gas.db")
+    try:
+        ude = {t[:13]: temp for t, temp in db.execute("SELECT tid, temp FROM vejr WHERE prognose=0")}
+    except sqlite3.OperationalError:
+        ude = {}
+    timer = []
+    if rows:
+        t = rows[0][0].replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        senest = None
+        while t + timedelta(hours=1) <= rows[-1][0]:
+            m3 = forbrug_i_spand(rows, t, t + timedelta(hours=1)) or 0
+            senest = ude.get(t.strftime("%Y-%m-%dT%H"), senest)
+            if senest is not None:
+                timer.append([t.strftime("%Y-%m-%dT%H"), round(m3, 4), round(senest, 1)])
+            t += timedelta(hours=1)
+    # Varmetabsmodellen genbruges til et skøn over et helt normalår
+    model = analyse().get_json()["model"]
+    return jsonify({"timer": timer, "kwh_m3": kwh_m3, "eta": eta,
+                    "kr_pr_m3": pris["kr_pr_m3"], "fast_kr_pr_maaned": pris["fast_kr_pr_maaned"],
+                    "varmtvand_kwh_pr_doegn": hus.get("varmtvand_kwh_pr_doegn", 5),
+                    "inde_temp": hus["inde_temp"], "dim_ude": hus["dim_ude_temp"],
+                    "model": model, "haendelser": hus.get("haendelser", [])})
+
+
+@app.route("/varmepumpe")
+def varmepumpe_side():
+    return open("varmepumpe.html", encoding="utf-8").read()
 
 
 @app.route("/billede")

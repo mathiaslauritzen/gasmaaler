@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gas eller varmepumpe?</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --bg: #f6f6f4; --surface-1: #ffffff; --border: #e4e4e0;
+    --text-primary: #191919; --text-secondary: #666666; --grid: #ececec;
+    --series-1: #257de0; --series-2: #f47230; --warn: #b35c00; --good: #0a7a2a;
+  }
+  @media (prefers-color-scheme: dark) {
+    .viz-root {
+      color-scheme: dark;
+      --bg: #111111; --surface-1: #191919; --border: #2a2a2a;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
+      --series-1: #338ced; --series-2: #e76624; --warn: #e0a050; --good: #3fbf62;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; }
+  .viz-root { background: var(--bg); color: var(--text-primary); min-height: 100vh; padding: 20px; }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h3 { font-size: 13px; margin: 18px 0 8px; color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .sub { color: var(--text-secondary); font-size: 13px; margin-bottom: 16px; line-height: 1.45; }
+  a.link { color: var(--series-1); font-size: 13px; text-decoration: none; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .card h2 { font-size: 14px; margin: 0 0 10px; font-weight: 600; }
+  .tile .lbl { font-size: 12px; color: var(--text-secondary); }
+  .tile .val { font-size: 26px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .sm { font-size: 13px; color: var(--text-secondary); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .stack { display: grid; gap: 12px; margin-bottom: 12px; }
+  .ctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px 24px; }
+  .ctl label { display: block; font-size: 13px; }
+  .ctl .row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .ctl .row b { font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--series-1); }
+  .ctl .hint { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+  svg text { fill: var(--text-secondary); font-size: 11px; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+  .hit { fill: transparent; cursor: pointer; }
+  .tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+         border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 12px;
+         box-shadow: 0 2px 8px rgba(0,0,0,.15); display: none; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th { text-align: right; color: var(--text-secondary); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  td { text-align: right; padding: 6px; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
+  .note { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+  .note li { margin-bottom: 4px; }
+  .warn { color: var(--warn); font-size: 12px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <div style="margin-bottom:8px"><a class="link" href="/">← Tilbage til gasforbruget</a></div>
+  <h1>Hvad ville en luft-til-vand varmepumpe have kostet?</h1>
+  <div class="sub" id="sub">Samme varme som gasfyret har leveret – time for time – men lavet af en varmepumpe, hvis effektivitet (COP) afhænger af udetemperaturen og fremløbstemperaturen.</div>
+  <div class="warn" id="warn"></div>
+
+  <h3 id="h_periode">Den målte periode</h3>
+  <div class="tiles" id="t_periode"></div>
+  <h3>Omregnet</h3>
+  <div class="tiles" id="t_omregnet"></div>
+
+  <div class="stack">
+    <div class="card">
+      <h2>Pr. døgn (kr)</h2>
+      <div class="legend"><span style="--c:var(--series-2)">Gas (inkl. fast afgift)</span><span style="--c:var(--series-1)">Varmepumpe (el)</span></div>
+      <svg id="c_dage" width="100%" height="220"></svg>
+    </div>
+
+    <div class="card">
+      <h2>Antagelser – skru på dem</h2>
+      <div class="ctl">
+        <label><div class="row">Elpris (alt inkl.)<b id="v_el"></b></div>
+          <input type="range" id="el" min="1.0" max="3.0" step="0.05" value="1.70">
+          <div class="hint">Gennemsnit 2026 med den lave elafgift ligger omkring 1,70 kr/kWh. Ret til din egen pris.</div></label>
+        <label><div class="row">Fremløb ved −12 °C<b id="v_fl"></b></div>
+          <input type="range" id="fl" min="30" max="60" step="1" value="40">
+          <div class="hint">Gulvvarme klarer sig typisk med 35–40 °C. Varmekurven sænker fremløbet, når det er mildere.</div></label>
+        <label><div class="row">Varmepumpens kvalitet<b id="v_g"></b></div>
+          <input type="range" id="g" min="0.35" max="0.6" step="0.01" value="0.50">
+          <div class="hint">Andel af den teoretiske (Carnot) COP. 0,50 svarer til en god moderne varmepumpe inkl. afrimning.</div></label>
+        <label><div class="row">Varmt vand pr. døgn<b id="v_vv"></b></div>
+          <input type="range" id="vv" min="0" max="12" step="0.5" value="5">
+          <div class="hint">Varmt vand laves ved ca. 55 °C og giver derfor lavere COP end rumvarmen.</div></label>
+      </div>
+    </div>
+
+    <div class="card" id="radkort">
+      <h2>Den nye radiator i stuen</h2>
+      <div class="note" id="rad"></div>
+    </div>
+
+    <div class="card">
+      <h2>Døgn i beregningen</h2>
+      <table><thead><tr><th>Dato</th><th>Ude</th><th>Varme kWh</th><th>Gas kr</th><th>COP</th><th>El kWh</th><th>VP kr</th></tr></thead>
+      <tbody id="tab"></tbody></table>
+    </div>
+
+    <div class="card">
+      <h2>Sådan er det regnet</h2>
+      <ul class="note" style="padding-left:18px;margin:0">
+        <li>Varme pr. time = gas (m³) × <span id="n_kwh"></span> kWh/m³ × kedlens virkningsgrad <span id="n_eta"></span>. Timer uden aflæsning er fordelt jævnt.</li>
+        <li>COP = kvalitet × T<sub>kond</sub> / (T<sub>kond</sub> − T<sub>ford</sub>), med kondensator 5 °C over fremløbet og fordamper 5 °C under udetemperaturen.</li>
+        <li>Gassens faste afgift (<span id="n_fast"></span> kr/md) forsvinder, når gassen afmeldes. Elabonnementet har du i forvejen.</li>
+        <li>Ikke medregnet: køb og installation, service, evt. afmelding af gas, og at kedlens stilstandstab også forsvinder (så varmepumpen er regnet lidt dyrt).</li>
+        <li>Normalår bruger husets varmetabsmodel og ca. DMI-normaler for månedstemperaturer. Kolde perioder udjævnes, så tallet er et groft skøn.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const fmt = (v, d=0) => v == null || isNaN(v) ? "–" : v.toLocaleString("da-DK", {minimumFractionDigits: d, maximumFractionDigits: d});
+const kr = v => fmt(v, 0) + " kr";
+const tip = document.getElementById("tip");
+const $ = id => document.getElementById(id);
+// Gennemsnitlig udetemperatur pr. måned, Danmark (ca. DMI-normaler 1991-2020)
+const NORMAL = [1.6, 1.6, 3.4, 7.0, 11.1, 14.4, 16.9, 16.8, 13.6, 9.4, 5.5, 2.6];
+const MD_DAGE = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+let D = null;
+
+function fremloeb(ude, max) {   // varmekurve: 25 °C ved +15 ude, max ved −12
+  const f = 25 + (max - 25) * (15 - ude) / (15 - D.dim_ude);
+  return Math.min(Math.max(f, 25), max);
+}
+function cop(vand, ude, g) {
+  const tk = vand + 5 + 273.15, tf = ude - 5 + 273.15;
+  return Math.min(Math.max(g * tk / Math.max(tk - tf, 1), 1.2), 7);
+}
+
+function beregn() {
+  const el = +$("el").value, fl = +$("fl").value, g = +$("g").value, vvDag = +$("vv").value;
+  $("v_el").textContent = fmt(el, 2) + " kr/kWh"; $("v_fl").textContent = fl + " °C";
+  $("v_g").textContent = fmt(g, 2); $("v_vv").textContent = fmt(vvDag, 1) + " kWh";
+
+  // Time for time i den målte periode
+  const dage = {}; let m3 = 0, varme = 0, elkwh = 0;
+  for (const [tid, m, ude] of D.timer) {
+    const q = m * D.kwh_m3 * D.eta, vv = Math.min(q, vvDag / 24), rum = q - vv;
+    const e = rum / cop(fremloeb(ude, fl), ude, g) + vv / cop(55, ude, g);
+    m3 += m; varme += q; elkwh += e;
+    const d = dage[tid.slice(0, 10)] ||= {m3: 0, q: 0, el: 0, ude: 0, n: 0};
+    d.m3 += m; d.q += q; d.el += e; d.ude += ude; d.n++;
+  }
+  const n = D.timer.length / 24;
+  if (n < 0.5) { $("warn").textContent = "For lidt data endnu – kom tilbage, når der er målt mindst et døgn med vejrdata."; return; }
+  const fastDag = D.fast_kr_pr_maaned * 12 / 365;
+  const gasKr = m3 * D.kr_pr_m3 + fastDag * n, vpKr = elkwh * el, scop = varme / elkwh;
+  const tile = (l, v, sm, c) => `<div class="card tile"><div class="lbl">${c ? `<span class="key" style="background:var(${c})"></span>` : ""}${l}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
+  const spar = (a, b) => `${a > b ? "besparelse" : "merudgift"} ${fmt(Math.abs(1 - b / a) * 100, 0)} %`;
+
+  $("h_periode").textContent = `Den målte periode – ${fmt(n, 1)} døgn`;
+  $("t_periode").innerHTML =
+    tile("Gas", kr(gasKr), `${fmt(m3, 1)} m³ + fast afgift`, "--series-2") +
+    tile("Varmepumpe", kr(vpKr), `${fmt(elkwh, 0)} kWh el`, "--series-1") +
+    tile("Forskel", kr(gasKr - vpKr), spar(gasKr, vpKr)) +
+    tile("Gns. COP", fmt(scop, 2), `${fmt(varme, 0)} kWh varme leveret`);
+
+  // Omregnet til en måned med samme vejr + normalår ud fra varmetabsmodellen
+  const f = 30.4 / n;
+  let t = tile("Pr. måned, gas", kr(gasKr * f), "med samme vejr som i perioden", "--series-2") +
+          tile("Pr. måned, varmepumpe", kr(vpKr * f), spar(gasKr, vpKr), "--series-1");
+  const m = D.model;
+  if (m) {
+    let gasAar = 0, elAar = 0;
+    NORMAL.forEach((ude, i) => {
+      const timer = MD_DAGE[i] * 24;
+      const rum = ude < 15 ? Math.max(m.H_w_pr_k / 1000 * (D.inde_temp - ude), 0) * timer : 0;
+      const kedel = rum + Math.max(m.grundlast_kw, 0) * timer;   // gasfyr: inkl. varmt vand og stilstandstab
+      gasAar += kedel / (D.kwh_m3 * D.eta) * D.kr_pr_m3;
+      elAar += rum / cop(fremloeb(ude, fl), ude, g) + vvDag * MD_DAGE[i] / cop(55, ude, g);
+    });
+    gasAar += D.fast_kr_pr_maaned * 12;
+    t += tile("Normalår, gas", kr(gasAar), "groft skøn ud fra varmetabet", "--series-2") +
+         tile("Normalår, varmepumpe", kr(elAar * el), `${fmt(elAar, 0)} kWh el · ${spar(gasAar, elAar * el)}`, "--series-1");
+  } else {
+    t += tile("Normalår", "–", "kræver varmetabsmodellen (5+ døgn)");
+  }
+  $("t_omregnet").innerHTML = t;
+  $("warn").textContent = n < 7 ? `Kun ${fmt(n, 1)} døgn med data – tallene bliver mere sikre med flere og koldere døgn.` : "";
+
+  // Pr. døgn
+  const rk = Object.entries(dage).filter(([, d]) => d.n >= 20).map(([dato, d]) => ({
+    dato, ude: d.ude / d.n, q: d.q, gas: d.m3 * D.kr_pr_m3 + fastDag * d.n / 24,
+    el: d.el, vp: d.el * el, cop: d.q / d.el }));
+  chart($("c_dage"), rk);
+  $("tab").innerHTML = rk.slice().reverse().map(r =>
+    `<tr><td>${r.dato.slice(8)}/${+r.dato.slice(5,7)}</td><td>${fmt(r.ude, 1)}°</td><td>${fmt(r.q, 0)}</td><td>${fmt(r.gas, 0)}</td><td>${fmt(r.cop, 2)}</td><td>${fmt(r.el, 1)}</td><td>${fmt(r.vp, 0)}</td></tr>`).join("");
+
+  // Radiatoren: afgiven effekt ved valgt fremløb (T22 H400 L1600, ca. 1.250 W ved 75/65/20)
+  const fr = fl, ret = fl - 5, rumT = 21;
+  const lmtd = (fr - ret) / Math.log((fr - rumT) / (ret - rumT));
+  const w = 1250 * Math.pow(lmtd / 49.83, 1.3);
+  $("rad").innerHTML = `T22, H400 × L1600 giver ca. 1.250 W ved 75/65 °C (typisk datablad). ` +
+    `Ved ${fl} °C fremløb fra en varmepumpe giver den ca. <b>${fmt(w, 0)} W</b>. ` +
+    `Da gulvvarmen stadig dækker rummet, er radiatoren et supplement mod kold væg og fugt – den behøver ikke styre fremløbstemperaturen. ` +
+    `Hvis den skal give mere ved lav temperatur, kan den skiftes til en større/dybere model (T33) eller en med blæser. ` +
+    (D.haendelser.length ? `<br><br>Ændringer i huset: ${D.haendelser.map(h => `${h.dato} – ${h.tekst}`).join("; ")}` : "");
+}
+
+function chart(svg, rows) {
+  const W = svg.clientWidth, H = 220, L = 40, R = 8, T = 10, B = 26;
+  if (!rows.length) { svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">Ingen hele døgn endnu</text>`; return; }
+  const ymax = Math.max(10, ...rows.map(r => Math.max(r.gas, r.vp))) * 1.1;
+  const step = ymax > 200 ? 50 : ymax > 80 ? 20 : 10;
+  const y = v => T + (H - T - B) * (1 - v / ymax), slot = (W - L - R) / rows.length;
+  const bw = Math.max(Math.min(slot / 2 - 3, 18), 2), r4 = Math.min(4, bw / 2);
+  const bar = (x, v, c) => { const y0 = y(v), yb = y(0);
+    return `<path fill="var(${c})" d="M${x},${yb} V${y0+r4} Q${x},${y0} ${x+r4},${y0} H${x+bw-r4} Q${x+bw},${y0} ${x+bw},${y0+r4} V${yb} Z"/>`; };
+  let s = "";
+  for (let v = 0; v <= ymax; v += step) s += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  const hver = Math.ceil(rows.length / 10);
+  rows.forEach((r, i) => {
+    const cx = L + slot * i + slot / 2;
+    s += bar(cx - bw - 1, r.gas, "--series-2") + bar(cx + 1, r.vp, "--series-1");
+    if (i % hver === 0) s += `<text x="${cx}" y="${H-8}" text-anchor="middle">${r.dato.slice(8)}/${+r.dato.slice(5,7)}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${L + slot * i}" y="${T}" width="${slot}" height="${H-T-B}"/>`;
+  });
+  svg.innerHTML = s;
+  svg.querySelectorAll(".hit").forEach(el => {
+    const r = rows[el.dataset.i];
+    el.addEventListener("mousemove", e => {
+      tip.style.display = "block";
+      tip.innerHTML = `<b>${r.dato.slice(8)}/${+r.dato.slice(5,7)}</b> · ude ${fmt(r.ude, 1)} °C<br>Gas ${kr(r.gas)} · Varmepumpe ${kr(r.vp)} (COP ${fmt(r.cop, 2)})`;
+      const venstre = e.clientX + 12 + tip.offsetWidth > window.innerWidth;
+      tip.style.left = (venstre ? e.clientX - 12 - tip.offsetWidth : e.clientX + 12) + "px";
+      tip.style.top = (e.clientY - 44) + "px";
+    });
+    el.addEventListener("mouseleave", () => tip.style.display = "none");
+  });
+}
+
+async function start() {
+  D = await (await fetch("/api/varmepumpe")).json();
+  $("vv").value = D.varmtvand_kwh_pr_doegn;
+  $("n_kwh").textContent = fmt(D.kwh_m3, 1); $("n_eta").textContent = fmt(D.eta * 100, 0) + " %";
+  $("n_fast").textContent = fmt(D.fast_kr_pr_maaned, 2);
+  try { const gemt = JSON.parse(localStorage.getItem("vp") || "{}");
+        for (const k in gemt) if ($(k)) $(k).value = gemt[k]; } catch (e) {}
+  beregn();
+}
+document.querySelectorAll("input").forEach(i => i.addEventListener("input", () => {
+  beregn();
+  try { localStorage.setItem("vp", JSON.stringify(Object.fromEntries([...document.querySelectorAll("input")].map(i => [i.id, i.value])))); } catch (e) {}
+}));
+window.addEventListener("resize", () => D && beregn());
+start();
+</script>
+</body>
+</html>
