@@ -69,6 +69,11 @@
   <div class="tiles" id="t_periode"></div>
   <h3>Omregnet</h3>
   <div class="tiles" id="t_omregnet"></div>
+  <h3>Tilbagebetaling</h3>
+  <div class="tiles" id="t_tilbage"></div>
+  <div class="card" id="k_foelsom" style="margin-bottom:12px"><h2>Hvis elprisen bliver anderledes</h2>
+    <table><thead><tr><th>Elpris</th><th>Varmepumpe pr. år</th><th>Besparelse pr. år</th><th>Tilbagebetaling</th></tr></thead><tbody id="foelsom"></tbody></table>
+    <div class="status note" style="margin-top:6px">Normalår. Service på gasfyr og varmepumpe er sat lige (ca. 1.500 kr/år hver) og indgår derfor ikke.</div></div>
 
   <div class="stack">
     <div class="card">
@@ -89,6 +94,9 @@
         <label><div class="row">Varmepumpens kvalitet<b id="v_g"></b></div>
           <input type="range" id="g" min="0.35" max="0.6" step="0.01" value="0.50">
           <div class="hint">Andel af den teoretiske (Carnot) COP. 0,50 svarer til en god moderne varmepumpe inkl. afrimning.</div></label>
+        <label><div class="row">Pris for varmepumpen, alt inkl.<b id="v_inv"></b></div>
+          <input type="range" id="inv" min="50000" max="200000" step="5000" value="100000">
+          <div class="hint">Anlæg, montering, el-arbejde og evt. afmelding af gas, minus tilskud.</div></label>
         <label><div class="row">Varmt vand pr. døgn<b id="v_vv"></b></div>
           <input type="range" id="vv" min="0" max="12" step="0.5" value="5">
           <div class="hint">Varmt vand laves ved ca. 55 °C og giver derfor lavere COP end rumvarmen.</div></label>
@@ -113,6 +121,7 @@
         <li>COP = kvalitet × T<sub>kond</sub> / (T<sub>kond</sub> − T<sub>ford</sub>), med kondensator 5 °C over fremløbet og fordamper 5 °C under udetemperaturen.</li>
         <li>Gassens faste afgift (<span id="n_fast"></span> kr/md) forsvinder, når gassen afmeldes. Elabonnementet har du i forvejen.</li>
         <li>Ikke medregnet: køb og installation, service, evt. afmelding af gas, og at kedlens stilstandstab også forsvinder (så varmepumpen er regnet lidt dyrt).</li>
+        <li>Tilbagebetaling = pris ÷ årlig besparelse i et normalår, uden renter og med dagens gas- og elpriser.</li>
         <li>Normalår bruger husets varmetabsmodel og ca. DMI-normaler for månedstemperaturer. Kolde perioder udjævnes, så tallet er et groft skøn.</li>
       </ul>
     </div>
@@ -144,6 +153,7 @@ function beregn() {
   const el = +$("el").value, fl = +$("fl").value, g = +$("g").value, vvDag = +$("vv").value;
   $("v_el").textContent = fmt(el, 2) + " kr/kWh"; $("v_fl").textContent = fl + " °C";
   $("v_g").textContent = fmt(g, 2); $("v_vv").textContent = fmt(vvDag, 1) + " kWh";
+  const inv = +$("inv").value; $("v_inv").textContent = kr(inv);
 
   // Time for time i den målte periode
   const dage = {}; let m3 = 0, varme = 0, elkwh = 0;
@@ -185,8 +195,22 @@ function beregn() {
     gasAar += D.fast_kr_pr_maaned * 12;
     t += tile("Normalår, gas", kr(gasAar), "groft skøn ud fra varmetabet", "--series-2") +
          tile("Normalår, varmepumpe", kr(elAar * el), `${fmt(elAar, 0)} kWh el · ${spar(gasAar, elAar * el)}`, "--series-1");
+    // Tilbagebetaling
+    const aar = besp => besp > 0 ? inv / besp : null;
+    const besp = gasAar - elAar * el, tb = aar(besp);
+    $("t_tilbage").innerHTML =
+      tile("Tilbagebetalingstid", tb ? `${fmt(tb, 1)} år` : "aldrig", tb ? `${kr(inv)} ÷ ${kr(besp)} om året` : "varmepumpen er dyrere i drift") +
+      tile("Besparelse pr. år", kr(besp), `${kr(besp / 12)} pr. måned`) +
+      tile("Gevinst efter 15 år", kr(besp * 15 - inv), "typisk levetid for en varmepumpe");
+    $("foelsom").innerHTML = [1.2, 1.7, 2.2, 2.7].map(p => {
+      const b = gasAar - elAar * p, a = aar(b);
+      return `<tr${Math.abs(p - el) < 0.03 ? ' style="font-weight:600"' : ""}><td>${fmt(p, 2)} kr/kWh</td><td>${kr(elAar * p)}</td><td>${kr(b)}</td><td>${a ? fmt(a, 1) + " år" : "aldrig"}</td></tr>`;
+    }).join("");
+    $("k_foelsom").style.display = "";
   } else {
     t += tile("Normalår", "–", "kræver varmetabsmodellen (5+ døgn)");
+    $("t_tilbage").innerHTML = tile("Tilbagebetalingstid", "–", "kræver varmetabsmodellen (5+ døgn med forskelligt vejr)");
+    $("k_foelsom").style.display = "none";
   }
   $("t_omregnet").innerHTML = t;
   $("warn").textContent = n < 7 ? `Kun ${fmt(n, 1)} døgn med data – tallene bliver mere sikre med flere og koldere døgn.` : "";

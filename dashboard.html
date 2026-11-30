@@ -54,6 +54,7 @@
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--text-secondary); opacity: .4; }
   .dot.on { background: var(--series-1); opacity: 1; }
   .note { color: var(--warn); font-size: 12px; margin-top: 6px; }
+  select.sel { font: inherit; font-size: 12px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); color: var(--text-primary); }
   a.link { color: var(--series-1); font-size: 13px; text-decoration: none; }
   tr.ud td { color: var(--text-secondary); text-decoration: line-through; }
   .status { font-size: 12px; color: var(--text-secondary); }
@@ -112,6 +113,14 @@
     <h2 id="rumtitel">Gulvvarme</h2>
     <table class="rum"><thead><tr><th>Rum</th><th>Luft</th><th>Gulv</th><th>Ønsket</th><th>Fugt</th><th>Status</th></tr></thead>
     <tbody id="rumrows"></tbody></table></div>
+
+  <div class="card" id="rdkort" style="display:none; margin-bottom:16px">
+    <div class="head"><h2>Gulvvarme over tid – hvor meget varmer rummet?</h2><select id="rumvalg" class="sel"></select></div>
+    <svg id="c_rumdag" width="100%" height="180"></svg>
+    <div class="status">Søjle = andel af døgnet hvor gulvvarmen i rummet varmer. Stiplet linje = seneste ændring i huset. Lyse søjler = ufuldstændigt døgn.</div>
+    <div class="tiles" id="rd_tiles" style="margin:12px 0 0"></div>
+    <div class="note" id="rd_note" style="color:var(--text-primary);font-size:13px;line-height:1.5"></div>
+  </div>
 
   <div class="card foto"><h2>Seneste billede</h2><img id="foto" src="/billede" alt="Seneste billede af gasmåleren">
     <div class="status" id="status" style="margin-top:8px"></div></div>
@@ -308,7 +317,69 @@ async function opdaterAnalyse() {
 opdaterAnalyse();
 setInterval(opdaterAnalyse, 600000);
 
-window.addEventListener("resize", () => { last && opdater(); opdaterAnalyse(); });
+let rdRum = null;
+async function opdaterRumDage() {
+  const r = await (await fetch("/api/rum_dage" + (rdRum ? "?rum=" + encodeURIComponent(rdRum) : ""))).json();
+  if (!r.rumliste.length) return;
+  document.getElementById("rdkort").style.display = "";
+  const sel = document.getElementById("rumvalg");
+  if (!sel.options.length) {
+    sel.innerHTML = r.rumliste.map(n => `<option>${n}</option>`).join("");
+    sel.addEventListener("change", () => { rdRum = sel.value; opdaterRumDage(); });
+  }
+  sel.value = r.rum;
+  const svg = document.getElementById("c_rumdag"), W = svg.clientWidth, H = 180, L = 36, R = 8, T = 10, B = 24;
+  const dage = r.dage.slice(-30), slot = (W - L - R) / Math.max(dage.length, 1);
+  const y = v => T + (H - T - B) * (1 - v / 100), bw = Math.max(Math.min(slot - 2, 28), 2), r4 = Math.min(4, bw / 2);
+  let s = "";
+  for (let v = 0; v <= 100; v += 25) s += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}%</text>`;
+  const hver = Math.ceil(dage.length / 10), sk = r.sammenligning && r.sammenligning.skille;
+  dage.forEach((d, i) => {
+    const x = L + slot * i + (slot - bw) / 2, y0 = y(d.varmer_pct), yb = y(0);
+    if (d.varmer_pct > 0) s += `<path class="bar${d.delvis ? " est" : ""}" d="M${x},${yb} V${Math.min(y0+r4, yb)} Q${x},${y0} ${x+r4},${y0} H${x+bw-r4} Q${x+bw},${y0} ${x+bw},${Math.min(y0+r4, yb)} V${yb} Z"/>`;
+    if (sk && d.dato === sk) s += `<line x1="${L + slot * i + slot/2}" x2="${L + slot * i + slot/2}" y1="${T}" y2="${H-B}" stroke="var(--text-secondary)" stroke-dasharray="4 3"/>`;
+    if (i % hver === 0) s += `<text x="${L + slot * i + slot/2}" y="${H-8}" text-anchor="middle">${d.dato.slice(8)}/${+d.dato.slice(5,7)}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${L + slot * i}" y="${T}" width="${slot}" height="${H-T-B}"/>`;
+  });
+  svg.innerHTML = s;
+  svg.querySelectorAll(".hit").forEach(el => {
+    const d = dage[el.dataset.i];
+    el.addEventListener("mousemove", e => {
+      tip.style.display = "block";
+      tip.innerHTML = `<b>${d.dato.slice(8)}/${+d.dato.slice(5,7)}</b> · varmer ${fmt(d.varmer_pct, 0)} % af tiden<br>` +
+        `luft ${fmt(d.luft, 1)} °C (ønsket ${fmt(d.oensket, 1)}) · fugt ${d.fugt ?? "–"} % · ude ${fmt(d.ude, 1)} °C` + (d.delvis ? "<br><i>ufuldstændigt døgn</i>" : "");
+      const venstre = e.clientX + 12 + tip.offsetWidth > window.innerWidth;
+      tip.style.left = (venstre ? e.clientX - 12 - tip.offsetWidth : e.clientX + 12) + "px";
+      tip.style.top = (e.clientY - 44) + "px";
+    });
+    el.addEventListener("mouseleave", () => tip.style.display = "none");
+  });
+
+  // Før/efter seneste ændring
+  const c = r.sammenligning, tile = (l, v, sm) => `<div class="card tile"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
+  if (!c) { document.getElementById("rd_tiles").innerHTML = ""; document.getElementById("rd_note").textContent = ""; return; }
+  const f = c.foer, e = c.efter, pp = (a, b, d=0, u="") => `${fmt(a, d)}${u} → ${fmt(b, d)}${u}`;
+  document.getElementById("rd_tiles").innerHTML =
+    tile("Gulvvarmen varmer", e.dage ? `${fmt(e.varmer_pct, 0)} %` : "–", `før: ${fmt(f.varmer_pct, 0)} % af tiden`) +
+    tile("Varmetid pr. grad ude", e.pct_pr_grad != null ? fmt(e.pct_pr_grad, 1) : "–", `før: ${fmt(f.pct_pr_grad, 1)} – retter for vejret`) +
+    tile("Luft − ønsket", e.dage ? `${fmt(e.luft - e.oensket, 1)} °C` : "–", `før: ${fmt(f.luft - f.oensket, 1)} °C`) +
+    tile("Luftfugtighed", e.fugt != null ? `${fmt(e.fugt, 0)} %` : "–", `før: ${fmt(f.fugt, 0)} %`);
+  let txt = `Før/efter ${c.skille.slice(8)}/${+c.skille.slice(5,7)} (${f.dage} hele døgn før, ${e.dage} efter). `;
+  if (e.dage < 2) txt += "Vent et par døgn – der er for få hele døgn efter ændringen til at sige noget.";
+  else {
+    const over = e.luft - e.oensket, fald = f.pct_pr_grad ? 1 - e.pct_pr_grad / f.pct_pr_grad : null;
+    if (over > 0.5 && e.varmer_pct < 10) txt += "Rummet er varmere end ønsket, og gulvvarmen står næsten stille – radiatoren giver mere varme end nødvendigt. Skru den et trin ned (fx fra 3,5 til 3), og se igen efter et par døgn.";
+    else if (over < -0.5) txt += "Rummet er under den ønskede temperatur – lad radiatoren stå, eller skru lidt op.";
+    else if (fald != null && fald > 0.3) txt += `Gulvvarmen varmer ca. ${fmt(fald * 100, 0)} % mindre (rettet for vejret) – radiatoren har overtaget en del af varmen, og rummet holder temperaturen. Det er fint, så længe gulvet ikke føles koldt.`;
+    else txt += "Rummet holder den ønskede temperatur, og gulvvarmen arbejder nogenlunde som før – radiatoren er sat fornuftigt.";
+    if (f.fugt != null && e.fugt != null) txt += ` Fugten er ${e.fugt < f.fugt ? "faldet" : "steget"} fra ${fmt(f.fugt, 0)} % til ${fmt(e.fugt, 0)} %.`;
+  }
+  document.getElementById("rd_note").textContent = txt;
+}
+opdaterRumDage();
+setInterval(opdaterRumDage, 600000);
+
+window.addEventListener("resize", () => { last && opdater(); opdaterAnalyse(); opdaterRumDage(); });
 </script>
 </body>
 </html>

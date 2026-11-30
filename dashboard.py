@@ -260,6 +260,51 @@ def analyse():
                     "antal_dage": len(brug), "haendelser": hus.get("haendelser", []), "kwh_m3": kwh_m3, "eta": eta})
 
 
+@app.route("/api/rum_dage")
+def rum_dage():
+    """Gulvvarme pr. rum pr. døgn: hvor stor en del af tiden varmer rummet, temperatur og fugt.
+    Sammenlignes før/efter seneste ændring i huset (fx ny radiator)."""
+    hus = json.load(open("hus.json"))
+    db = sqlite3.connect("gas.db")
+    try:
+        rumliste = [r for (r,) in db.execute("SELECT DISTINCT rum FROM rum ORDER BY rum")]
+    except sqlite3.OperationalError:
+        return jsonify({"rumliste": [], "dage": []})
+    rum = request.args.get("rum") or next((r for r in rumliste if "alrum" in r.lower()), rumliste[0] if rumliste else None)
+    rows = db.execute("""SELECT substr(tid,1,10), AVG(varmer)*100, AVG(luft), AVG(oensket), AVG(fugt), AVG(gulv), COUNT(*)
+                         FROM rum WHERE rum=? GROUP BY substr(tid,1,10) ORDER BY 1""", (rum,)).fetchall()
+    try:
+        ude = dict(db.execute("SELECT substr(tid,1,10), AVG(temp) FROM vejr WHERE prognose=0 GROUP BY substr(tid,1,10)").fetchall())
+    except sqlite3.OperationalError:
+        ude = {}
+    i_dag = datetime.now().strftime("%Y-%m-%d")
+    dage = []
+    for dato, pct, luft, oensket, fugt, gulv, n in rows:
+        u = ude.get(dato)
+        d = {"dato": dato, "varmer_pct": round(pct, 1), "luft": luft and round(luft, 1),
+             "oensket": oensket and round(oensket, 1), "fugt": fugt and round(fugt), "gulv": gulv and round(gulv, 1),
+             "ude": u and round(u, 1), "delvis": dato == i_dag or n < 200}
+        # Varmetid pr. grads forskel – så døgn med forskelligt vejr kan sammenlignes
+        if u is not None and oensket and oensket - u > 3:
+            d["pct_pr_grad"] = round(pct / (oensket - u), 2)
+        dage.append(d)
+
+    haendelser = hus.get("haendelser", [])
+    skille = haendelser[-1]["dato"] if haendelser else None
+    def snit(liste, felt):
+        v = [d[felt] for d in liste if d.get(felt) is not None and not d["delvis"]]
+        return round(sum(v) / len(v), 2) if v else None
+    sammen = None
+    if skille:
+        foer = [d for d in dage if d["dato"] < skille]
+        efter = [d for d in dage if d["dato"] > skille]  # selve dagen er blandet
+        sammen = {"skille": skille, "tekst": haendelser[-1]["tekst"]}
+        for navn, liste in (("foer", foer), ("efter", efter)):
+            sammen[navn] = {"dage": len([d for d in liste if not d["delvis"]]),
+                            **{f: snit(liste, f) for f in ("varmer_pct", "pct_pr_grad", "luft", "oensket", "fugt", "ude")}}
+    return jsonify({"rum": rum, "rumliste": rumliste, "dage": dage, "sammenligning": sammen})
+
+
 @app.route("/api/varmepumpe")
 def varmepumpe_data():
     """Timevis varmebehov i den målte periode + udetemperatur.
