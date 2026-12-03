@@ -11,7 +11,9 @@
     "inde_temp": "Bruges hvis der ikke er gulvvarme-data for en dag.",
     "dim_ude_temp": "Dimensionerende udetemperatur i Danmark (DS 418).",
     "varmtvand_kwh_pr_doegn": "Skøn over varme brugt til varmt vand pr. døgn. Bruges på varmepumpe-siden, fordi varmt vand kræver højere temperatur (lavere COP).",
-    "haendelser": "Ændringer i huset (radiatorer, isolering, vinduer). Vises i analysen, så man kan se brud i data."
+    "haendelser": "Ændringer i huset (radiatorer, isolering, vinduer). Vises i analysen, så man kan se brud i data.",
+    "kalibrering": "Kendt målerstand (Evida 30/9-2026). Bruges til at regne forbrug pr. graddag over hele perioden siden, i stedet for kun de dage Pi'en har målt.",
+    "sommer_m3_pr_doegn": "Valgfri: gas pr. døgn til varmt vand + fyrets tomgang (uden rumvarme). Mangler den, antages 1,0. Tilføj den, når vi kender en målerstand fra sommeren."
   },
   "varmtvand_kwh_pr_doegn": 5,
   "haendelser": [
@@ -19,5 +21,9 @@
       "dato": "2026-11-30",
       "tekst": "Radiator T22 H400 L1600 monteret under det kolde vindue i stuen (termostat 3,5, ingen smart styring). Mod fugt og kold ydervæg, indtil der kommer vinduer til gulv."
     }
-  ]
+  ],
+  "kalibrering": {
+    "dato": "2026-09-30",
+    "m3": 2732
+  }
 }

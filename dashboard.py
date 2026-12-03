@@ -331,13 +331,48 @@ def varmepumpe_data():
             t += timedelta(hours=1)
     # Varmetabsmodellen genbruges til et skøn over et helt normalår
     model = analyse().get_json()["model"]
+    kal = kalibrering(hus, db)
     return jsonify({"timer": timer, "kwh_m3": kwh_m3, "eta": eta,
                     "kr_pr_m3": pris["kr_pr_m3"], "fast_kr_pr_maaned": pris["fast_kr_pr_maaned"],
                     "varmtvand_kwh_pr_doegn": hus.get("varmtvand_kwh_pr_doegn", 5),
                     "inde_temp": hus["inde_temp"], "dim_ude": hus["dim_ude_temp"],
                     "model": model, "haendelser": hus.get("haendelser", []),
                     "aarsforbrug_m3": hus.get("aarsforbrug_m3"),
-                    "sommer_m3_pr_doegn": hus.get("sommer_m3_pr_doegn")})
+                    "sommer_m3_pr_doegn": hus.get("sommer_m3_pr_doegn"), "kalibrering": kal})
+
+
+def kalibrering(hus, db):
+    """Graddage-kalibrering ud fra en kendt målerstand (fx Evidas aflæsning) og den seneste aflæsning.
+    Forbrug = grundforbrug × dage + m³ pr. graddag × graddage  →  m³ pr. graddag.
+    Grundforbruget (varmt vand + fyrets tomgang) kan ikke adskilles uden sommerdata, så det antages."""
+    k = hus.get("kalibrering")
+    if not k:
+        return None
+    fra = datetime.fromisoformat(k["dato"])
+    sidst = db.execute("SELECT tid, m3 FROM maalinger WHERE godkendt=1 ORDER BY tid DESC LIMIT 1").fetchone()
+    if not sidst:
+        return None
+    til, m3_til = datetime.fromisoformat(sidst[0]), sidst[1]
+    try:
+        dag_temp = dict(db.execute("""SELECT substr(tid,1,10), AVG(temp) FROM vejr WHERE prognose=0
+                                      AND tid >= ? AND tid < ? GROUP BY substr(tid,1,10) HAVING COUNT(*) >= 20""",
+                                   (fra.strftime("%Y-%m-%d"), til.strftime("%Y-%m-%d"))).fetchall())
+    except sqlite3.OperationalError:
+        dag_temp = {}
+    dage = (til - fra).total_seconds() / 86400
+    hele = int(dage)
+    if not dag_temp or len(dag_temp) < 0.9 * hele:
+        return {"fejl": f"Mangler vejrdata: {len(dag_temp)} af {hele} døgn. Kør: venv/bin/python vejr_hent.py 92"}
+    gd_kendt = sum(max(17 - t, 0) for t in dag_temp.values())
+    graddage = gd_kendt * dage / len(dag_temp)   # manglende døgn får gennemsnittet
+    m3 = m3_til - k["m3"]
+    grund = hus.get("sommer_m3_pr_doegn", 1.0)
+    pr_gd = (m3 - grund * dage) / graddage if graddage > 0 else None
+    if not pr_gd or pr_gd <= 0:
+        return {"fejl": "Kalibreringen giver ikke mening (tjek målerstand og dato)"}
+    return {"fra": k["dato"], "til": til.strftime("%Y-%m-%d"), "dage": round(dage, 1), "m3": round(m3, 1),
+            "graddage": round(graddage), "grund_m3_dag": grund, "grund_antaget": "sommer_m3_pr_doegn" not in hus,
+            "m3_pr_graddag": round(pr_gd, 3), "aar_m3": round(pr_gd * 2906 + grund * 365)}
 
 
 @app.route("/varmepumpe")

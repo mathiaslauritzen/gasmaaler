@@ -192,12 +192,14 @@ function beregn() {
   if (m) {
     // Normalår med graddage: rumvarme pr. måned = varmetab (kW/K) × 24 t × månedens graddage.
     // Grundforbrug = det fyret bruger ved 17 °C ude (varmt vand + kedlens stilstandstab).
-    const H = m.H_w_pr_k / 1000;
-    // Kendes sommerforbruget (gas pr. døgn uden opvarmning), bruges det i stedet for modellens skøn
-    const grund = D.sommer_m3_pr_doegn != null ? D.sommer_m3_pr_doegn * D.kwh_m3 * D.eta / 24
+    const K = D.kalibrering && !D.kalibrering.fejl ? D.kalibrering : null;
+    // Med kalibrering: varmetab og grundforbrug fra den lange periode siden målerstanden
+    const H = K ? K.m3_pr_graddag * D.kwh_m3 * D.eta / 24 : m.H_w_pr_k / 1000;   // kW pr. grad
+    const grund = K ? K.grund_m3_dag * D.kwh_m3 * D.eta / 24
+                : D.sommer_m3_pr_doegn != null ? D.sommer_m3_pr_doegn * D.kwh_m3 * D.eta / 24
                 : Math.max(H * (m.inde - 17) + m.grundlast_kw, vvDag / 24);   // kW varme
     let skala = 1;
-    if (D.aarsforbrug_m3) {   // kalibrér varmetabet, så året passer med Evidas årsforbrug
+    if (D.aarsforbrug_m3 && !K) {   // kalibrér varmetabet, så året passer med Evidas årsforbrug
       const rumAar = D.aarsforbrug_m3 * D.kwh_m3 * D.eta - grund * 24 * 365;
       skala = rumAar > 0 ? rumAar / (H * 24 * 2906) : 1;
     }
@@ -215,11 +217,14 @@ function beregn() {
       gasAar += gasKrM; elAar += elM; m3Aar += m3;
       return {mdr: MDR[i], gd, m3, gasKr: gasKrM, el: elM, vp: elM * el, cop: copRum};
     });
-    t += tile("Normalår, gas", kr(gasAar), `${fmt(m3Aar, 0)} m³ inkl. fast afgift`, "--series-2") +
+    t += tile("Normalår, gas", kr(gasAar), `${fmt(m3Aar, 0)} m³ inkl. fast afgift${K ? " · kalibreret" : " · kun modellen"}`, "--series-2") +
          tile("Normalår, varmepumpe", kr(elAar * el), `${fmt(elAar, 0)} kWh el · ${spar(gasAar, elAar * el)}`, "--series-1");
     $("mdr").innerHTML = rkM.map(r => `<tr><td>${r.mdr}</td><td>${r.gd}</td><td>${fmt(r.m3, 0)}</td><td>${kr(r.gasKr)}</td><td>${r.gd ? fmt(r.cop, 1) : "–"}</td><td>${fmt(r.el, 0)}</td><td>${kr(r.vp)}</td></tr>`).join("") +
       `<tr style="font-weight:600"><td>År</td><td>2.906</td><td>${fmt(m3Aar, 0)}</td><td>${kr(gasAar)}</td><td></td><td>${fmt(elAar, 0)}</td><td>${kr(elAar * el)}</td></tr>`;
-    $("mdr_note").textContent = (D.aarsforbrug_m3
+    $("mdr_note").textContent = K
+      ? `Kalibreret med målerstanden ${K.fra.slice(8)}/${+K.fra.slice(5,7)}: ${fmt(K.m3, 0)} m³ på ${fmt(K.dage, 0)} døgn med ${K.graddage} graddage → ${fmt(K.m3_pr_graddag, 2)} m³ pr. graddag. ` +
+        `Grundforbrug ${fmt(K.grund_m3_dag, 1)} m³/døgn (varmt vand + fyrets tomgang)${K.grund_antaget ? " – antaget, kendes ikke før vi har sommerdata" : ""}. Varmetab ${fmt(H * 1000, 0)} W/K.`
+      : (D.kalibrering && D.kalibrering.fejl ? D.kalibrering.fejl + " " : "") + (D.aarsforbrug_m3
       ? `Kalibreret til Evidas årsforbrug på ${fmt(D.aarsforbrug_m3, 0)} m³. `
       : `Ikke kalibreret endnu – skriv jeres årsforbrug fra Evida i hus.json ("aarsforbrug_m3"), så rammer året præcist. `) +
       `Grundforbrug ${fmt(grund * 24 / (D.kwh_m3 * D.eta), 1)} m³ gas pr. døgn hele året (varmt vand + fyrets tomgang)${D.sommer_m3_pr_doegn != null ? " – målt sommerforbrug" : " – skønnet ud fra vinterdata, kan rettes med \"sommer_m3_pr_doegn\" i hus.json"}. Varmetab ${fmt(m.H_w_pr_k * skala, 0)} W/K.`;
