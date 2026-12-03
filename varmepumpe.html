@@ -71,6 +71,9 @@
   <div class="tiles" id="t_omregnet"></div>
   <h3>Tilbagebetaling</h3>
   <div class="tiles" id="t_tilbage"></div>
+  <div class="card" id="k_mdr" style="margin-bottom:12px"><h2>Normalår måned for måned</h2>
+    <table><thead><tr><th>Måned</th><th>Graddage</th><th>Gas m³</th><th>Gas kr</th><th>COP</th><th>El kWh</th><th>VP kr</th></tr></thead><tbody id="mdr"></tbody></table>
+    <div class="status note" id="mdr_note" style="margin-top:6px"></div></div>
   <div class="card" id="k_foelsom" style="margin-bottom:12px"><h2>Hvis elprisen bliver anderledes</h2>
     <table><thead><tr><th>Elpris</th><th>Varmepumpe pr. år</th><th>Besparelse pr. år</th><th>Tilbagebetaling</th></tr></thead><tbody id="foelsom"></tbody></table>
     <div class="status note" style="margin-top:6px">Normalår. Service på gasfyr og varmepumpe er sat lige (ca. 1.500 kr/år hver) og indgår derfor ikke.</div></div>
@@ -122,7 +125,7 @@
         <li>Gassens faste afgift (<span id="n_fast"></span> kr/md) forsvinder, når gassen afmeldes. Elabonnementet har du i forvejen.</li>
         <li>Ikke medregnet: køb og installation, service, evt. afmelding af gas, og at kedlens stilstandstab også forsvinder (så varmepumpen er regnet lidt dyrt).</li>
         <li>Tilbagebetaling = pris ÷ årlig besparelse i et normalår, uden renter og med dagens gas- og elpriser.</li>
-        <li>Normalår bruger husets varmetabsmodel og ca. DMI-normaler for månedstemperaturer. Kolde perioder udjævnes, så tallet er et groft skøn.</li>
+        <li>Normalår: rumvarmen pr. måned = varmetab (W/K) × 24 timer × månedens graddage (Teknologisk Institut, 2.906 graddage om året, basis 17 °C). Om sommeren er der næsten ingen graddage, så der regnes kun med varmt vand og fyrets tomgang. Fyrets tomgang forsvinder med en varmepumpe.</li>
       </ul>
     </div>
   </div>
@@ -135,8 +138,11 @@ const fmt = (v, d=0) => v == null || isNaN(v) ? "–" : v.toLocaleString("da-DK"
 const kr = v => fmt(v, 0) + " kr";
 const tip = document.getElementById("tip");
 const $ = id => document.getElementById(id);
-// Gennemsnitlig udetemperatur pr. måned, Danmark (ca. DMI-normaler 1991-2020)
-const NORMAL = [1.6, 1.6, 3.4, 7.0, 11.1, 14.4, 16.9, 16.8, 13.6, 9.4, 5.5, 2.6];
+// Graddage i et normalår pr. måned (Teknologisk Institut, basis 17 °C, i alt 2.906).
+// Graddage = summen af (17 °C − døgnets middeltemperatur) for de dage, der skal varmes op.
+// Sommeren har næsten ingen graddage – der bruges kun gas til varmt vand.
+const GRADDAGE = [525, 480, 460, 302, 79, 1, 0, 0, 36, 219, 349, 455];
+const MDR = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 const MD_DAGE = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 let D = null;
 
@@ -146,7 +152,7 @@ function fremloeb(ude, max) {   // varmekurve: 25 °C ved +15 ude, max ved −12
 }
 function cop(vand, ude, g) {
   const tk = vand + 5 + 273.15, tf = ude - 5 + 273.15;
-  return Math.min(Math.max(g * tk / Math.max(tk - tf, 1), 1.2), 7);
+  return Math.min(Math.max(g * tk / Math.max(tk - tf, 1), 1.2), 6);
 }
 
 function beregn() {
@@ -184,17 +190,40 @@ function beregn() {
           tile("Pr. måned, varmepumpe", kr(vpKr * f), spar(gasKr, vpKr), "--series-1");
   const m = D.model;
   if (m) {
-    let gasAar = 0, elAar = 0;
-    NORMAL.forEach((ude, i) => {
-      const timer = MD_DAGE[i] * 24;
-      const rum = ude < 15 ? Math.max(m.H_w_pr_k / 1000 * (D.inde_temp - ude), 0) * timer : 0;
-      const kedel = rum + Math.max(m.grundlast_kw, 0) * timer;   // gasfyr: inkl. varmt vand og stilstandstab
-      gasAar += kedel / (D.kwh_m3 * D.eta) * D.kr_pr_m3;
-      elAar += rum / cop(fremloeb(ude, fl), ude, g) + vvDag * MD_DAGE[i] / cop(55, ude, g);
+    // Normalår med graddage: rumvarme pr. måned = varmetab (kW/K) × 24 t × månedens graddage.
+    // Grundforbrug = det fyret bruger ved 17 °C ude (varmt vand + kedlens stilstandstab).
+    const H = m.H_w_pr_k / 1000;
+    // Kendes sommerforbruget (gas pr. døgn uden opvarmning), bruges det i stedet for modellens skøn
+    const grund = D.sommer_m3_pr_doegn != null ? D.sommer_m3_pr_doegn * D.kwh_m3 * D.eta / 24
+                : Math.max(H * (m.inde - 17) + m.grundlast_kw, vvDag / 24);   // kW varme
+    let skala = 1;
+    if (D.aarsforbrug_m3) {   // kalibrér varmetabet, så året passer med Evidas årsforbrug
+      const rumAar = D.aarsforbrug_m3 * D.kwh_m3 * D.eta - grund * 24 * 365;
+      skala = rumAar > 0 ? rumAar / (H * 24 * 2906) : 1;
+    }
+    let gasAar = 0, elAar = 0, m3Aar = 0;
+    const rkM = GRADDAGE.map((gd, i) => {
+      const dage = MD_DAGE[i];
+      const rum = H * skala * 24 * gd;                  // kWh rumvarme
+      const kedel = rum + grund * 24 * dage;            // kWh varme fra gasfyret
+      const m3 = kedel / (D.kwh_m3 * D.eta);
+      const gasKrM = m3 * D.kr_pr_m3 + D.fast_kr_pr_maaned;
+      // Middeltemperatur på de dage der varmes: 17 − graddage/dage (koldere end månedens snit)
+      const ude = gd > 0 ? 17 - gd / dage : 17;
+      const copRum = cop(fremloeb(ude, fl), ude, g);
+      const elM = rum / copRum + vvDag * dage / cop(55, ude, g);   // kedlens stilstandstab forsvinder
+      gasAar += gasKrM; elAar += elM; m3Aar += m3;
+      return {mdr: MDR[i], gd, m3, gasKr: gasKrM, el: elM, vp: elM * el, cop: copRum};
     });
-    gasAar += D.fast_kr_pr_maaned * 12;
-    t += tile("Normalår, gas", kr(gasAar), "groft skøn ud fra varmetabet", "--series-2") +
+    t += tile("Normalår, gas", kr(gasAar), `${fmt(m3Aar, 0)} m³ inkl. fast afgift`, "--series-2") +
          tile("Normalår, varmepumpe", kr(elAar * el), `${fmt(elAar, 0)} kWh el · ${spar(gasAar, elAar * el)}`, "--series-1");
+    $("mdr").innerHTML = rkM.map(r => `<tr><td>${r.mdr}</td><td>${r.gd}</td><td>${fmt(r.m3, 0)}</td><td>${kr(r.gasKr)}</td><td>${r.gd ? fmt(r.cop, 1) : "–"}</td><td>${fmt(r.el, 0)}</td><td>${kr(r.vp)}</td></tr>`).join("") +
+      `<tr style="font-weight:600"><td>År</td><td>2.906</td><td>${fmt(m3Aar, 0)}</td><td>${kr(gasAar)}</td><td></td><td>${fmt(elAar, 0)}</td><td>${kr(elAar * el)}</td></tr>`;
+    $("mdr_note").textContent = (D.aarsforbrug_m3
+      ? `Kalibreret til Evidas årsforbrug på ${fmt(D.aarsforbrug_m3, 0)} m³. `
+      : `Ikke kalibreret endnu – skriv jeres årsforbrug fra Evida i hus.json ("aarsforbrug_m3"), så rammer året præcist. `) +
+      `Grundforbrug ${fmt(grund * 24 / (D.kwh_m3 * D.eta), 1)} m³ gas pr. døgn hele året (varmt vand + fyrets tomgang)${D.sommer_m3_pr_doegn != null ? " – målt sommerforbrug" : " – skønnet ud fra vinterdata, kan rettes med \"sommer_m3_pr_doegn\" i hus.json"}. Varmetab ${fmt(m.H_w_pr_k * skala, 0)} W/K.`;
+    $("k_mdr").style.display = "";
     // Tilbagebetaling
     const aar = besp => besp > 0 ? inv / besp : null;
     const besp = gasAar - elAar * el, tb = aar(besp);
@@ -209,6 +238,7 @@ function beregn() {
     $("k_foelsom").style.display = "";
   } else {
     t += tile("Normalår", "–", "kræver varmetabsmodellen (5+ døgn)");
+    $("k_mdr").style.display = "none";
     $("t_tilbage").innerHTML = tile("Tilbagebetalingstid", "–", "kræver varmetabsmodellen (5+ døgn med forskelligt vejr)");
     $("k_foelsom").style.display = "none";
   }

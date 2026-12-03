@@ -335,7 +335,9 @@ def varmepumpe_data():
                     "kr_pr_m3": pris["kr_pr_m3"], "fast_kr_pr_maaned": pris["fast_kr_pr_maaned"],
                     "varmtvand_kwh_pr_doegn": hus.get("varmtvand_kwh_pr_doegn", 5),
                     "inde_temp": hus["inde_temp"], "dim_ude": hus["dim_ude_temp"],
-                    "model": model, "haendelser": hus.get("haendelser", [])})
+                    "model": model, "haendelser": hus.get("haendelser", []),
+                    "aarsforbrug_m3": hus.get("aarsforbrug_m3"),
+                    "sommer_m3_pr_doegn": hus.get("sommer_m3_pr_doegn")})
 
 
 @app.route("/varmepumpe")
