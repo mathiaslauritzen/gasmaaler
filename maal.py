@@ -147,6 +147,13 @@ def gem(tid, m3, hjul, fil, skarp, match=1.0):
         "SELECT tid, m3 FROM maalinger WHERE grund NOT IN ('uskarpt', 'usikker placering') "
         "ORDER BY tid DESC LIMIT 5").fetchall()
     godkendt, grund = 1, ""
+    # Første hjul (titusinder) kan ikke ændre sig på et minut – og læses af og til som 9 i stedet for 0.
+    # Brug titusinderne fra seneste godkendte aflæsning, så 93257 m³ bliver til 3257 m³.
+    sidste = db.execute("SELECT m3 FROM maalinger WHERE godkendt=1 ORDER BY tid DESC LIMIT 1").fetchone()
+    if sidste and abs(m3 - sidste[0]) > 5000:
+        rettet = round(m3 % 10000 + sidste[0] // 10000 * 10000, 3)
+        if abs(rettet - sidste[0]) < 100:
+            m3, hjul = rettet, "0" + hjul[1:] if hjul else hjul
     if skarp < MIN_SKARPHED:
         godkendt, grund = 0, "uskarpt"
     elif match < MIN_MATCH:
