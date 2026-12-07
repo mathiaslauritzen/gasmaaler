@@ -1,14 +1,23 @@
 # Henter udetemperatur for huset fra Open-Meteo (gratis, ingen konto) og gemmer i gas.db.
 # Køres hver time. Gemmer både målt temperatur (fortid) og vejrudsigt (7 dage frem).
-import json, sqlite3, sys, urllib.request
+import json, sqlite3, sys, time, urllib.request
 from datetime import datetime
 
 hus = json.load(open("hus.json"))
-dage_tilbage = int(sys.argv[1]) if len(sys.argv) > 1 else 2
+# 7 dage tilbage hver gang: er Open-Meteo nede i nogle timer/dage, udfyldes hullet automatisk ved næste succes
+dage_tilbage = int(sys.argv[1]) if len(sys.argv) > 1 else 7
 url = ("https://api.open-meteo.com/v1/forecast"
        f"?latitude={hus['lat']}&longitude={hus['lon']}&hourly=temperature_2m"
        f"&past_days={dage_tilbage}&forecast_days=8&timezone=Europe%2FCopenhagen")
-data = json.load(urllib.request.urlopen(url, timeout=30))["hourly"]
+for forsoeg in range(4):   # Open-Meteo svarer af og til 503 (travlt) – prøv igen med pause
+    try:
+        data = json.load(urllib.request.urlopen(url, timeout=30))["hourly"]
+        break
+    except Exception as fejl:
+        if forsoeg == 3:
+            print(f"{datetime.now():%Y-%m-%d %H:%M}  vejr IKKE hentet: {fejl}")
+            sys.exit(1)
+        time.sleep(30 * (forsoeg + 1))
 
 nu = datetime.now()
 db = sqlite3.connect("gas.db")
