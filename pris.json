@@ -1,11 +1,29 @@
 {
   "kr_pr_m3": 14.84,
-  "fast_kr_pr_maaned": 239.10,
+  "fast_kr_pr_maaned": 239.1,
   "noter": {
     "gas_andel_energi_kr_pr_m3_inkl_moms": 10.3844,
     "evida_pr_m3_inkl_moms": "volumentarif 0,1340 + CO2 1,9420 + naturgas 1,3830 + NOx 0,0100 + nødforsyning 0,0936 = 3,5626 ekskl. moms = 4,4533 inkl. moms",
     "fast_pr_maaned_inkl_moms": "Andel abonnement 20,00 + betalingsservice 8,00 + Evida (kapacitet 224,68 + grundpris 193,25 + måler 88,72 pr. kvartal ekskl. moms) 211,10 = 239,10",
     "kilde": "Andel Energi regning okt. 2026 + Evida aconto 4. kvt. 2026",
-    "husk": "Andel MånedsGas-prisen skifter hver måned - ret gas-prisen og kr_pr_m3 når ny regning kommer"
+    "husk": "Andel MånedsGas-prisen skifter hver måned - ret gas-prisen og kr_pr_m3 når ny regning kommer",
+    "el": "Alle el-tal inkl. moms. Spotpris pr. måned hentes af elpris_hent.py (DK2). Nettarif Radius pr. 1/10-2025 (Bolius): vinter okt-mar lav 0-6 12,20 / høj 6-17+21-24 36,61 / spids 17-21 109,85 øre; sommer apr-sep 12,20 / 18,31 / 47,60 øre - ret når Radius ændrer. Energinet 11,5 øre ekskl. moms i 2026 = 14,4 øre. Elafgift 0,8 øre ekskl. moms = 1,0 øre (2026-27). Tillæg = elselskabets påslag, ret til din aftale."
+  },
+  "el": {
+    "tillaeg_kr": 0.05,
+    "energinet_kr": 0.144,
+    "elafgift_kr": 0.01,
+    "nettarif_kr": {
+      "vinter": {
+        "lav": 0.122,
+        "hoej": 0.3661,
+        "spids": 1.0985
+      },
+      "sommer": {
+        "lav": 0.122,
+        "hoej": 0.1831,
+        "spids": 0.476
+      }
+    }
   }
 }

@@ -338,7 +338,15 @@ def varmepumpe_data():
                     "inde_temp": hus["inde_temp"], "dim_ude": hus["dim_ude_temp"],
                     "model": model, "haendelser": hus.get("haendelser", []),
                     "aarsforbrug_m3": hus.get("aarsforbrug_m3"),
-                    "sommer_m3_pr_doegn": hus.get("sommer_m3_pr_doegn"), "kalibrering": kal})
+                    "sommer_m3_pr_doegn": hus.get("sommer_m3_pr_doegn"), "kalibrering": kal,
+                    "el": pris.get("el"), "elpris": laes_elpris()})
+
+
+def laes_elpris():
+    try:
+        return json.load(open("elpris.json"))
+    except (OSError, ValueError):
+        return None
 
 
 def kalibrering(hus, db):

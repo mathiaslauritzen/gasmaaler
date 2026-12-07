@@ -40,6 +40,7 @@
   .ctl .row { display: flex; justify-content: space-between; margin-bottom: 4px; }
   .ctl .row b { font-variant-numeric: tabular-nums; }
   .ctl input[type=range] { width: 100%; accent-color: var(--series-1); }
+  select.sel { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); color: var(--text-primary); width: 100%; }
   .ctl .hint { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
   svg text { fill: var(--text-secondary); font-size: 11px; }
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
@@ -65,6 +66,10 @@
   <div class="sub" id="sub">Samme varme som gasfyret har leveret – time for time – men lavet af en varmepumpe, hvis effektivitet (COP) afhænger af udetemperaturen og fremløbstemperaturen.</div>
   <div class="warn" id="warn"></div>
 
+  <h3>Forventet år</h3>
+  <div class="tiles" id="t_aar"></div>
+  <div class="sub" id="aar_note" style="margin-top:-4px"></div>
+
   <h3 id="h_periode">Den målte periode</h3>
   <div class="tiles" id="t_periode"></div>
   <h3>Omregnet</h3>
@@ -72,7 +77,7 @@
   <h3>Tilbagebetaling</h3>
   <div class="tiles" id="t_tilbage"></div>
   <div class="card" id="k_mdr" style="margin-bottom:12px"><h2>Normalår måned for måned</h2>
-    <table><thead><tr><th>Måned</th><th>Graddage</th><th>Gas m³</th><th>Gas kr</th><th>COP</th><th>El kWh</th><th>VP kr</th></tr></thead><tbody id="mdr"></tbody></table>
+    <table><thead><tr><th>Måned</th><th>Graddage</th><th>Gas m³</th><th>Gas kr</th><th>COP</th><th>El kWh</th><th>Elpris</th><th>VP kr</th></tr></thead><tbody id="mdr"></tbody></table>
     <div class="status note" id="mdr_note" style="margin-top:6px"></div></div>
   <div class="card" id="k_foelsom" style="margin-bottom:12px"><h2>Hvis elprisen bliver anderledes</h2>
     <table><thead><tr><th>Elpris</th><th>Varmepumpe pr. år</th><th>Besparelse pr. år</th><th>Tilbagebetaling</th></tr></thead><tbody id="foelsom"></tbody></table>
@@ -88,9 +93,16 @@
     <div class="card">
       <h2>Antagelser – skru på dem</h2>
       <div class="ctl">
-        <label><div class="row">Elpris (alt inkl.)<b id="v_el"></b></div>
-          <input type="range" id="el" min="1.0" max="3.0" step="0.05" value="1.70">
-          <div class="hint">Gennemsnit 2026 med den lave elafgift ligger omkring 1,70 kr/kWh. Ret til din egen pris.</div></label>
+        <label><div class="row">Elpris<b id="v_el"></b></div>
+          <select id="elmodel" class="sel"></select>
+          <div id="fastpris" style="margin-top:6px"><input type="range" id="el" min="1.0" max="3.0" step="0.05" value="2.00"></div>
+          <div class="hint" id="el_hint">Spotpris pr. måned (DK2) + Radius' nettarif (vinter/sommer) + Energinet + elafgift + moms.</div>
+          <div class="row" style="margin-top:10px">Spotpris-niveau i forhold til valget<b id="v_spotjust"></b></div>
+          <input type="range" id="spotjust" min="-30" max="100" step="5" value="0">
+          <div style="margin-top:6px"><input type="checkbox" id="smart"> <span style="font-size:13px">Spotpris-styring: varmepumpen undgår kl. 17–21</span></div></label>
+        <label><div class="row">Gaspris (alt inkl., uden fast afgift)<b id="v_gp"></b></div>
+          <input type="range" id="gp" min="8" max="25" step="0.01" value="14.84">
+          <div class="hint">Fra seneste regning i pris.json. Gas- og elpris følges ofte ad – skru begge op for et dyrt scenarie.</div></label>
         <label><div class="row">Fremløb ved −12 °C<b id="v_fl"></b></div>
           <input type="range" id="fl" min="30" max="60" step="1" value="40">
           <div class="hint">Gulvvarme klarer sig typisk med 35–40 °C. Varmekurven sænker fremløbet, når det er mildere.</div></label>
@@ -124,6 +136,7 @@
         <li>COP = kvalitet × T<sub>kond</sub> / (T<sub>kond</sub> − T<sub>ford</sub>), med kondensator 5 °C over fremløbet og fordamper 5 °C under udetemperaturen.</li>
         <li>Gassens faste afgift (<span id="n_fast"></span> kr/md) forsvinder, når gassen afmeldes. Elabonnementet har du i forvejen.</li>
         <li>Ikke medregnet: køb og installation, service, evt. afmelding af gas, og at kedlens stilstandstab også forsvinder (så varmepumpen er regnet lidt dyrt).</li>
+        <li>Elpris pr. måned = spotpris for DK2 (gennemsnit for måneden, + moms) + Radius' nettarif (vinter okt–mar er dyrere, og kl. 17–21 er dyrest) + Energinet + elafgift + elselskabets tillæg. Satserne står i pris.json. Med spotpris-styring flyttes forbruget i kl. 17–21 til natten.</li>
         <li>Tilbagebetaling = pris ÷ årlig besparelse i et normalår, uden renter og med dagens gas- og elpriser.</li>
         <li>Normalår: rumvarmen pr. måned = varmetab (W/K) × 24 timer × månedens graddage (Teknologisk Institut, 2.906 graddage om året, basis 17 °C). Om sommeren er der næsten ingen graddage, så der regnes kun med varmt vand og fyrets tomgang. Fyrets tomgang forsvinder med en varmepumpe.</li>
       </ul>
@@ -155,32 +168,79 @@ function cop(vand, ude, g) {
   return Math.min(Math.max(g * tk / Math.max(tk - tf, 1), 1.2), 6);
 }
 
+// ---- Elpris pr. måned: spot (DK2, pr. måned) + nettarif (vinter/sommer, døgnprofil) + Energinet + afgift + tillæg
+const VINTER = [0, 1, 2, 9, 10, 11];   // okt–mar
+function spotScenarie(valg) {   // → 12 spotpriser i kr/MWh ekskl. moms (jan..dec)
+  const sp = D.elpris.spot_kr_mwh, nu = new Date().toISOString().slice(0, 7);
+  const hele = Object.keys(sp).filter(k => k < nu).sort();          // kun afsluttede måneder
+  return Array.from({length: 12}, (_, i) => {
+    const mm = String(i + 1).padStart(2, "0");
+    if (valg === "seneste") { const k = hele.filter(k => k.endsWith("-" + mm)).pop(); return k ? sp[k] : null; }
+    if (valg === "trend") {
+      // Samme måned for et år siden × hvor meget priserne er steget år-til-år i de seneste 3 måneder
+      const seneste = hele.slice(-3), sidst = hele.at(-1);
+      const foer = seneste.map(x => sp[(+x.slice(0, 4) - 1) + x.slice(4)]);
+      if (!foer.every(v => v)) return null;
+      const faktor = seneste.reduce((a, x) => a + sp[x], 0) / foer.reduce((a, v) => a + v, 0);
+      const aar = (i + 1 <= +sidst.slice(5, 7) ? +sidst.slice(0, 4) : +sidst.slice(0, 4) - 1) - 1;
+      const v = sp[aar + "-" + mm];
+      return v == null ? null : v * faktor;
+    }
+    return sp[valg + "-" + mm] ?? null;
+  });
+}
+function nettarif(i, smart) {
+  const t = D.el.nettarif_kr[VINTER.includes(i) ? "vinter" : "sommer"];
+  // Varmepumpen kører jævnt over døgnet: 6 t lavlast, 14 t højlast, 4 t spidslast.
+  // Med spotpris-styring flyttes spidslast-timerne til natten (lavlast).
+  return smart ? (10 * t.lav + 14 * t.hoej) / 24 : (6 * t.lav + 14 * t.hoej + 4 * t.spids) / 24;
+}
+function elpriser() {   // → {pris: [12 kr/kWh], tekst}
+  const valg = $("elmodel").value, smart = $("smart").checked;
+  if (valg === "fast" || !D.elpris || !D.el) return {pris: Array(12).fill(+$("el").value), fast: true};
+  const just = 1 + +$("spotjust").value / 100;
+  const spot = spotScenarie(valg).map(v => v == null ? null : v * just), e = D.el;
+  return {pris: spot.map((s, i) => s == null ? null :
+    s / 1000 * 1.25 + e.tillaeg_kr + e.energinet_kr + e.elafgift_kr + nettarif(i, smart)), fast: false};
+}
+
 function beregn() {
-  const el = +$("el").value, fl = +$("fl").value, g = +$("g").value, vvDag = +$("vv").value;
-  $("v_el").textContent = fmt(el, 2) + " kr/kWh"; $("v_fl").textContent = fl + " °C";
+  const EP = elpriser(), fl = +$("fl").value, g = +$("g").value, vvDag = +$("vv").value, GP = +$("gp").value;
+  $("v_gp").textContent = fmt(GP, 2) + " kr/m³";
+  $("v_spotjust").textContent = (+$("spotjust").value > 0 ? "+" : "") + $("spotjust").value + " %";
+  $("fastpris").style.display = EP.fast ? "" : "none";
+  // Pris for en bestemt dato i den målte periode: faktisk spot den måned, hvis den kendes
+  const prisDato = tid => {
+    if (EP.fast) return EP.pris[0];
+    const k = tid.slice(0, 7), s = D.elpris.spot_kr_mwh[k], i = +tid.slice(5, 7) - 1;
+    return s != null ? s / 1000 * 1.25 + D.el.tillaeg_kr + D.el.energinet_kr + D.el.elafgift_kr + nettarif(i, $("smart").checked)
+                     : (EP.pris[i] ?? 2);
+  };
+  $("v_fl").textContent = fl + " °C";
   $("v_g").textContent = fmt(g, 2); $("v_vv").textContent = fmt(vvDag, 1) + " kWh";
   const inv = +$("inv").value; $("v_inv").textContent = kr(inv);
 
   // Time for time i den målte periode
-  const dage = {}; let m3 = 0, varme = 0, elkwh = 0;
+  const dage = {}; let m3 = 0, varme = 0, elkwh = 0, vpKr = 0;
   for (const [tid, m, ude] of D.timer) {
     const q = m * D.kwh_m3 * D.eta, vv = Math.min(q, vvDag / 24), rum = q - vv;
     const e = rum / cop(fremloeb(ude, fl), ude, g) + vv / cop(55, ude, g);
-    m3 += m; varme += q; elkwh += e;
-    const d = dage[tid.slice(0, 10)] ||= {m3: 0, q: 0, el: 0, ude: 0, n: 0};
-    d.m3 += m; d.q += q; d.el += e; d.ude += ude; d.n++;
+    const kr_ = e * prisDato(tid);
+    m3 += m; varme += q; elkwh += e; vpKr += kr_;
+    const d = dage[tid.slice(0, 10)] ||= {m3: 0, q: 0, el: 0, vp: 0, ude: 0, n: 0};
+    d.m3 += m; d.q += q; d.el += e; d.vp += kr_; d.ude += ude; d.n++;
   }
   const n = D.timer.length / 24;
   if (n < 0.5) { $("warn").textContent = "For lidt data endnu – kom tilbage, når der er målt mindst et døgn med vejrdata."; return; }
   const fastDag = D.fast_kr_pr_maaned * 12 / 365;
-  const gasKr = m3 * D.kr_pr_m3 + fastDag * n, vpKr = elkwh * el, scop = varme / elkwh;
+  const gasKr = m3 * GP + fastDag * n, scop = varme / elkwh;
   const tile = (l, v, sm, c) => `<div class="card tile"><div class="lbl">${c ? `<span class="key" style="background:var(${c})"></span>` : ""}${l}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
   const spar = (a, b) => `${a > b ? "besparelse" : "merudgift"} ${fmt(Math.abs(1 - b / a) * 100, 0)} %`;
 
   $("h_periode").textContent = `Den målte periode – ${fmt(n, 1)} døgn`;
   $("t_periode").innerHTML =
     tile("Gas", kr(gasKr), `${fmt(m3, 1)} m³ + fast afgift`, "--series-2") +
-    tile("Varmepumpe", kr(vpKr), `${fmt(elkwh, 0)} kWh el`, "--series-1") +
+    tile("Varmepumpe", kr(vpKr), `${fmt(elkwh, 0)} kWh el · ${fmt(vpKr / elkwh, 2)} kr/kWh`, "--series-1") +
     tile("Forskel", kr(gasKr - vpKr), spar(gasKr, vpKr)) +
     tile("Gns. COP", fmt(scop, 2), `${fmt(varme, 0)} kWh varme leveret`);
 
@@ -203,24 +263,42 @@ function beregn() {
       const rumAar = D.aarsforbrug_m3 * D.kwh_m3 * D.eta - grund * 24 * 365;
       skala = rumAar > 0 ? rumAar / (H * 24 * 2906) : 1;
     }
-    let gasAar = 0, elAar = 0, m3Aar = 0;
+    let gasAar = 0, elAar = 0, m3Aar = 0, vpAar = 0;
     const rkM = GRADDAGE.map((gd, i) => {
       const dage = MD_DAGE[i];
       const rum = H * skala * 24 * gd;                  // kWh rumvarme
       const kedel = rum + grund * 24 * dage;            // kWh varme fra gasfyret
       const m3 = kedel / (D.kwh_m3 * D.eta);
-      const gasKrM = m3 * D.kr_pr_m3 + D.fast_kr_pr_maaned;
+      const gasKrM = m3 * GP + D.fast_kr_pr_maaned;
       // Middeltemperatur på de dage der varmes: 17 − graddage/dage (koldere end månedens snit)
       const ude = gd > 0 ? 17 - gd / dage : 17;
       const copRum = cop(fremloeb(ude, fl), ude, g);
       const elM = rum / copRum + vvDag * dage / cop(55, ude, g);   // kedlens stilstandstab forsvinder
-      gasAar += gasKrM; elAar += elM; m3Aar += m3;
-      return {mdr: MDR[i], gd, m3, gasKr: gasKrM, el: elM, vp: elM * el, cop: copRum};
+      const pris = EP.pris[i] ?? 2;
+      gasAar += gasKrM; elAar += elM; m3Aar += m3; vpAar += elM * pris;
+      return {mdr: MDR[i], gd, m3, gasKr: gasKrM, el: elM, pris, vp: elM * pris, cop: copRum};
     });
+    const el = vpAar / elAar;   // årets gennemsnitlige elpris, vægtet efter hvornår strømmen bruges
+    const varmeAar = m3Aar * D.kwh_m3 * D.eta;
+    $("t_aar").innerHTML =
+      tile("Gas – forbrug", `${fmt(m3Aar, 0)} m³`, `${fmt(varmeAar, 0)} kWh varme`, "--series-2") +
+      tile("Gas – pris", kr(gasAar), `${fmt(GP, 2)} kr/m³ + fast afgift ${kr(D.fast_kr_pr_maaned * 12)}`, "--series-2") +
+      tile("Varmepumpe – forbrug", `${fmt(elAar, 0)} kWh`, `el · årets COP ca. ${fmt((varmeAar - (grund * 24 * 365 - vvDag * 365)) / elAar, 1)}`, "--series-1") +
+      tile("Varmepumpe – pris", kr(vpAar), `gns. ${fmt(el, 2)} kr/kWh · ${spar(gasAar, vpAar)}`, "--series-1");
+    let valgTxt = $("elmodel").selectedOptions[0]?.textContent || "";
+    if ($("elmodel").value === "trend") {
+      const sp = D.elpris.spot_kr_mwh, nu = new Date().toISOString().slice(0, 7), hele = Object.keys(sp).filter(k => k < nu).sort().slice(-3);
+      const f = hele.reduce((a, x) => a + sp[x], 0) / hele.reduce((a, x) => a + (sp[(+x.slice(0, 4) - 1) + x.slice(4)] || NaN), 0);
+      valgTxt += ` (spotpriserne i ${hele.map(x => MDR[+x.slice(5, 7) - 1]).join("–")} var ${fmt((f - 1) * 100, 0)} % ${f >= 1 ? "højere" : "lavere"} end året før)`;
+    }
+    $("aar_note").textContent = `Et normalår (2.906 graddage) med jeres målte forbrug pr. graddag. Elpris: ${valgTxt.replace("Model: ", "")}` +
+      (+$("spotjust").value ? `, spotpris ${$("v_spotjust").textContent}` : "") + ($("smart").checked ? ", med spotpris-styring" : "") +
+      `. Gaspris ${fmt(GP, 2)} kr/m³. Måned for måned står i tabellen længere nede.`;
+    $("v_el").textContent = EP.fast ? fmt(el, 2) + " kr/kWh" : `gns. ${fmt(el, 2)} kr/kWh for varmepumpen`;
     t += tile("Normalår, gas", kr(gasAar), `${fmt(m3Aar, 0)} m³ inkl. fast afgift${K ? " · kalibreret" : " · kun modellen"}`, "--series-2") +
-         tile("Normalår, varmepumpe", kr(elAar * el), `${fmt(elAar, 0)} kWh el · ${spar(gasAar, elAar * el)}`, "--series-1");
-    $("mdr").innerHTML = rkM.map(r => `<tr><td>${r.mdr}</td><td>${r.gd}</td><td>${fmt(r.m3, 0)}</td><td>${kr(r.gasKr)}</td><td>${r.gd ? fmt(r.cop, 1) : "–"}</td><td>${fmt(r.el, 0)}</td><td>${kr(r.vp)}</td></tr>`).join("") +
-      `<tr style="font-weight:600"><td>År</td><td>2.906</td><td>${fmt(m3Aar, 0)}</td><td>${kr(gasAar)}</td><td></td><td>${fmt(elAar, 0)}</td><td>${kr(elAar * el)}</td></tr>`;
+         tile("Normalår, varmepumpe", kr(vpAar), `${fmt(elAar, 0)} kWh el · gns. ${fmt(el, 2)} kr/kWh · ${spar(gasAar, vpAar)}`, "--series-1");
+    $("mdr").innerHTML = rkM.map(r => `<tr><td>${r.mdr}</td><td>${r.gd}</td><td>${fmt(r.m3, 0)}</td><td>${kr(r.gasKr)}</td><td>${r.gd ? fmt(r.cop, 1) : "–"}</td><td>${fmt(r.el, 0)}</td><td>${fmt(r.pris, 2)}</td><td>${kr(r.vp)}</td></tr>`).join("") +
+      `<tr style="font-weight:600"><td>År</td><td>2.906</td><td>${fmt(m3Aar, 0)}</td><td>${kr(gasAar)}</td><td></td><td>${fmt(elAar, 0)}</td><td>${fmt(el, 2)}</td><td>${kr(vpAar)}</td></tr>`;
     $("mdr_note").textContent = K
       ? `Kalibreret med målerstanden ${K.fra.slice(8)}/${+K.fra.slice(5,7)}: ${fmt(K.m3, 0)} m³ på ${fmt(K.dage, 0)} døgn med ${K.graddage} graddage → ${fmt(K.m3_pr_graddag, 2)} m³ pr. graddag. ` +
         `Grundforbrug ${fmt(K.grund_m3_dag, 1)} m³/døgn (varmt vand + fyrets tomgang)${K.grund_antaget ? " – antaget, kendes ikke før vi har sommerdata" : ""}. Varmetab ${fmt(H * 1000, 0)} W/K.`
@@ -236,13 +314,15 @@ function beregn() {
       tile("Tilbagebetalingstid", tb ? `${fmt(tb, 1)} år` : "aldrig", tb ? `${kr(inv)} ÷ ${kr(besp)} om året` : "varmepumpen er dyrere i drift") +
       tile("Besparelse pr. år", kr(besp), `${kr(besp / 12)} pr. måned`) +
       tile("Gevinst efter 15 år", kr(besp * 15 - inv), "typisk levetid for en varmepumpe");
-    $("foelsom").innerHTML = [1.2, 1.7, 2.2, 2.7].map(p => {
+    $("foelsom").innerHTML = [-0.5, 0, 0.5, 1.0].map(d => el + d).map(p => {
       const b = gasAar - elAar * p, a = aar(b);
-      return `<tr${Math.abs(p - el) < 0.03 ? ' style="font-weight:600"' : ""}><td>${fmt(p, 2)} kr/kWh</td><td>${kr(elAar * p)}</td><td>${kr(b)}</td><td>${a ? fmt(a, 1) + " år" : "aldrig"}</td></tr>`;
+      return `<tr${Math.abs(p - el) < 0.01 ? ' style="font-weight:600"' : ""}><td>${fmt(p, 2)} kr/kWh${Math.abs(p - el) < 0.01 ? " (valgt)" : ""}</td><td>${kr(elAar * p)}</td><td>${kr(b)}</td><td>${a ? fmt(a, 1) + " år" : "aldrig"}</td></tr>`;
     }).join("");
     $("k_foelsom").style.display = "";
   } else {
     t += tile("Normalår", "–", "kræver varmetabsmodellen (5+ døgn)");
+    $("t_aar").innerHTML = tile("Forventet år", "–", "kræver kalibrering eller 5+ døgn med forskelligt vejr"); $("aar_note").textContent = "";
+    $("v_el").textContent = "";
     $("k_mdr").style.display = "none";
     $("t_tilbage").innerHTML = tile("Tilbagebetalingstid", "–", "kræver varmetabsmodellen (5+ døgn med forskelligt vejr)");
     $("k_foelsom").style.display = "none";
@@ -252,8 +332,8 @@ function beregn() {
 
   // Pr. døgn
   const rk = Object.entries(dage).filter(([, d]) => d.n >= 20).map(([dato, d]) => ({
-    dato, ude: d.ude / d.n, q: d.q, gas: d.m3 * D.kr_pr_m3 + fastDag * d.n / 24,
-    el: d.el, vp: d.el * el, cop: d.q / d.el }));
+    dato, ude: d.ude / d.n, q: d.q, gas: d.m3 * GP + fastDag * d.n / 24,
+    el: d.el, vp: d.vp, cop: d.q / d.el }));
   chart($("c_dage"), rk);
   $("tab").innerHTML = rk.slice().reverse().map(r =>
     `<tr><td>${r.dato.slice(8)}/${+r.dato.slice(5,7)}</td><td>${fmt(r.ude, 1)}°</td><td>${fmt(r.q, 0)}</td><td>${fmt(r.gas, 0)}</td><td>${fmt(r.cop, 2)}</td><td>${fmt(r.el, 1)}</td><td>${fmt(r.vp, 0)}</td></tr>`).join("");
@@ -304,15 +384,27 @@ function chart(svg, rows) {
 async function start() {
   D = await (await fetch("/api/varmepumpe")).json();
   $("vv").value = D.varmtvand_kwh_pr_doegn;
+  $("gp").value = D.kr_pr_m3;
   $("n_kwh").textContent = fmt(D.kwh_m3, 1); $("n_eta").textContent = fmt(D.eta * 100, 0) + " %";
   $("n_fast").textContent = fmt(D.fast_kr_pr_maaned, 2);
-  try { const gemt = JSON.parse(localStorage.getItem("vp") || "{}");
-        for (const k in gemt) if ($(k)) $(k).value = gemt[k]; } catch (e) {}
+  // Valg af elpris: seneste 12 måneder, hele kalenderår med spotdata, eller fast pris
+  const sel = $("elmodel"), aar = D.elpris ? [...new Set(Object.keys(D.elpris.spot_kr_mwh).map(k => k.slice(0, 4)))]
+    .filter(a => Object.keys(D.elpris.spot_kr_mwh).filter(k => k.startsWith(a)).length === 12).reverse() : [];
+  sel.innerHTML = (D.elpris ? `<option value="seneste">Model: spotpriser fra de seneste 12 måneder</option>` +
+    `<option value="trend">Model: sidste år × prisudviklingen de seneste 3 måneder</option>` +
+    aar.map(a => `<option value="${a}">Model: spotpriser som i ${a}</option>`).join("") : "") +
+    `<option value="fast">Fast pris (skyder)</option>`;
+  if (!D.elpris) $("el_hint").textContent = "Spotpriser er ikke hentet endnu (elpris_hent.py) – bruger fast pris.";
+  else $("el_hint").textContent += ` Spotpriser opdateret ${D.elpris.opdateret}.`;
+  try { const gemt = JSON.parse(localStorage.getItem("vp2") || "{}");
+        for (const k in gemt) if ($(k)) { if ($(k).type === "checkbox") $(k).checked = gemt[k]; else $(k).value = gemt[k]; }
+        if (![...sel.options].some(o => o.value === sel.value)) sel.selectedIndex = 0; } catch (e) {}
   beregn();
 }
-document.querySelectorAll("input").forEach(i => i.addEventListener("input", () => {
+document.querySelectorAll("input, select").forEach(i => i.addEventListener("input", () => {
   beregn();
-  try { localStorage.setItem("vp", JSON.stringify(Object.fromEntries([...document.querySelectorAll("input")].map(i => [i.id, i.value])))); } catch (e) {}
+  try { localStorage.setItem("vp2", JSON.stringify(Object.fromEntries([...document.querySelectorAll("input, select")]
+    .map(i => [i.id, i.type === "checkbox" ? i.checked : i.value])))); } catch (e) {}
 }));
 window.addEventListener("resize", () => D && beregn());
 start();
