@@ -24,6 +24,10 @@
     {
       "dato": "2026-12-07",
       "tekst": "Fyrets fremløbstemperatur sænket fra 60 til 40 °C (test af lavtemperaturdrift før varmepumpe/fjernvarme). Radiatorventil i stuen fortsat på 3,5."
+    },
+    {
+      "dato": "2026-12-08",
+      "tekst": "Fyrets fremløbstemperatur sat tilbage til 60 °C. Ved indstilling 40 °C faldt det faktiske fremløb til ca. 30 °C (vejrkompensering), og rummene kunne ikke holde 21,5 °C."
     }
   ],
   "kalibrering": {
