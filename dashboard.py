@@ -14,7 +14,8 @@ def godkendte(fra):
     return [(datetime.fromisoformat(t), m) for t, m in rows]
 
 
-HUL = timedelta(minutes=15)  # længere uden aflæsning = hul (fx slukket lys)
+HUL = timedelta(minutes=15)
+GRAD_BASIS = 17   # °C – graddage regnes som 17 − døgnets udetemperatur (dansk standard)  # længere uden aflæsning = hul (fx slukket lys)
 
 
 def stand_ved(rows, t):
@@ -214,32 +215,51 @@ def analyse():
             if m3 is not None and ude is not None:
                 kwh = m3 * kwh_m3 * eta
                 nm = nede_min(nede, d, d + timedelta(days=1))
+                # Forsøg (fx lav fremløbstemperatur) markeres i hus.json med "udelad_til"
+                test = next((h for h in hus.get("haendelser", [])
+                             if h.get("udelad_til") and h["dato"] <= key <= h["udelad_til"]), None)
                 dage.append({"dato": key, "m3": round(m3, 2), "kwh": round(kwh, 1),
                              "kw": round(kwh / 24, 2), "ude": round(ude, 1),
                              "inde": round(ind, 1), "dt": round(ind - ude, 1),
+                             "gd": round(max(GRAD_BASIS - ude, 0), 1),
                              # Var Pi'en nede over 1 time, var fyret måske også slukket
                              # (fx under arbejde på varmeanlægget) – døgnet er ikke typisk
-                             "udeladt": nm >= 60, "nede_min": nm})
+                             "udeladt": nm >= 60 or test is not None, "nede_min": nm,
+                             "grund": "forsøg: " + test["tekst"][:60] if test else ("Pi nede" if nm >= 60 else "")})
             d += timedelta(days=1)
 
-    # Lineær model: gennemsnitlig varmeeffekt (kW) = H × (inde - ude) + grundlast
+    # Graddage-model (samme metode som Evida og varmeværkerne):
+    #   gas pr. døgn = grundforbrug + k × graddage,   graddage = 17 °C − døgnets udetemperatur (min. 0)
+    # Under 17 °C ude skal huset varmes; de sidste grader op til ~21 °C dækkes af sol, mennesker og apparater.
+    # Grundforbruget (varmt vand + fyrets tomgang) kan ikke måles om vinteren, så det antages (hus.json),
+    # og k findes enten fra Evida-kalibreringen (mange døgn) eller fra Pi'ens egne døgn.
     model = None
     brug = [g for g in dage if not g["udeladt"]]
-    if len(brug) >= 5:
-        xs, ys = [g["dt"] for g in brug], [g["kw"] for g in brug]
-        mx, my = gennemsnit(xs), gennemsnit(ys)
-        sxx = sum((x - mx) ** 2 for x in xs)
-        if sxx > 0 and max(xs) - min(xs) >= 3:
-            H = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
-            B = my - H * mx
-            ss_tot = sum((y - my) ** 2 for y in ys)
-            ss_res = sum((y - (H * x + B)) ** 2 for x, y in zip(xs, ys))
-            dim_dt = hus["inde_temp"] - hus["dim_ude_temp"]
-            model = {"H_w_pr_k": round(H * 1000), "grundlast_kw": round(B, 2),
-                     "r2": round(1 - ss_res / ss_tot, 2) if ss_tot else None,
-                     "varmebehov_dim_kw": round(H * dim_dt + B, 1),
-                     "rumvarme_dim_kw": round(H * dim_dt, 1),
-                     "dim_ude": hus["dim_ude_temp"], "inde": hus["inde_temp"]}
+    grund_m3 = hus.get("sommer_m3_pr_doegn", 1.0)
+    k_dag = r2 = None
+    if len(brug) >= 3 and sum(g["gd"] ** 2 for g in brug) > 0:
+        k_dag = sum(g["gd"] * (g["m3"] - grund_m3) for g in brug) / sum(g["gd"] ** 2 for g in brug)
+        ys = [g["m3"] for g in brug]; my = gennemsnit(ys)
+        ss_tot = sum((y - my) ** 2 for y in ys)
+        ss_res = sum((g["m3"] - grund_m3 - k_dag * g["gd"]) ** 2 for g in brug)
+        r2 = round(1 - ss_res / ss_tot, 2) if ss_tot else None
+    kal = kalibrering(hus, db)
+    if kal and not kal.get("fejl"):
+        k, kilde = kal["m3_pr_graddag"], f"Evida-kalibrering {kal['fra'][8:]}/{int(kal['fra'][5:7])}–{kal['til'][8:]}/{int(kal['til'][5:7])} ({kal['dage']:.0f} døgn, {kal['graddage']} graddage)"
+    elif k_dag and len(brug) >= 5:
+        k, kilde = k_dag, f"Pi'ens {len(brug)} hele døgn"
+    else:
+        k = None
+    if k:
+        H = k * kwh_m3 * eta / 24                      # kW varme pr. grad (= pr. graddag pr. døgn / 24)
+        grund_kw = grund_m3 * kwh_m3 * eta / 24
+        dim_gd = GRAD_BASIS - hus["dim_ude_temp"]
+        model = {"k_m3_pr_graddag": round(k, 3), "k_dag": k_dag and round(k_dag, 3), "kilde": kilde,
+                 "H_w_pr_k": round(H * 1000), "grundlast_kw": round(grund_kw, 2), "grund_m3": grund_m3,
+                 "grund_antaget": "sommer_m3_pr_doegn" not in hus, "r2": r2,
+                 "varmebehov_dim_kw": round(H * dim_gd + grund_kw, 1),
+                 "rumvarme_dim_kw": round(H * dim_gd, 1),
+                 "dim_ude": hus["dim_ude_temp"], "basis": GRAD_BASIS, "inde": hus["inde_temp"]}
 
     # Prognose for de næste 7 dage ud fra vejrudsigten
     prognose = []
@@ -250,8 +270,7 @@ def analyse():
             continue
         p = {"dato": key, "ude": round(ude, 1)}
         if model:
-            kw = max(model["H_w_pr_k"] / 1000 * (hus["inde_temp"] - ude) + model["grundlast_kw"], 0)
-            p["m3"] = round(kw * 24 / (kwh_m3 * eta), 1)
+            p["m3"] = round(model["grund_m3"] + model["k_m3_pr_graddag"] * max(GRAD_BASIS - ude, 0), 1)
             p["kr"] = round(p["m3"] * kr)
         prognose.append(p)
 
@@ -381,6 +400,11 @@ def kalibrering(hus, db):
     return {"fra": k["dato"], "til": til.strftime("%Y-%m-%d"), "dage": round(dage, 1), "m3": round(m3, 1),
             "graddage": round(graddage), "grund_m3_dag": grund, "grund_antaget": "sommer_m3_pr_doegn" not in hus,
             "m3_pr_graddag": round(pr_gd, 3), "aar_m3": round(pr_gd * 2906 + grund * 365)}
+
+
+@app.route("/forklaring")
+def forklaring_side():
+    return open("forklaring.html", encoding="utf-8").read()
 
 
 @app.route("/varmepumpe")

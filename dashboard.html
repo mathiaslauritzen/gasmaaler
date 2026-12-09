@@ -63,7 +63,7 @@
 <body>
 <div class="viz-root">
 <div class="wrap">
-  <div class="head" style="margin-bottom:4px"><h1>Gasforbrug</h1><a class="link" href="/varmepumpe">Hvad ville en varmepumpe have kostet? →</a></div>
+  <div class="head" style="margin-bottom:4px"><h1>Gasforbrug</h1><span><a class="link" href="/forklaring">Sådan regnes det</a> · <a class="link" href="/varmepumpe">Hvad ville en varmepumpe have kostet? →</a></span></div>
   <div class="sub" id="sub">Henter data…</div>
 
   <div class="tiles">
@@ -101,7 +101,7 @@
   <div class="note" id="v_note"></div>
 
   <div class="charts">
-    <div class="card"><h2>Varmeeffekt pr. døgn mod temperaturforskel (inde − ude)</h2>
+    <div class="card"><h2>Varmeeffekt pr. døgn mod graddage (17 °C − ude)</h2>
       <svg id="c_scatter" width="100%" height="240"></svg>
       <div class="status">Hver prik er ét døgn. Linjen er husets beregnede varmetab.</div></div>
     <div class="card" id="v_progkort"><h2>Forventet forbrug ud fra vejrudsigten</h2>
@@ -268,25 +268,25 @@ function lineChart(svg, pts) {
 function scatter(svg, dage, model) {
   const W = svg.clientWidth, H = +svg.getAttribute("height"), L = 40, R = 8, T = 10, B = 28;
   if (!dage.length) { svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle">Ingen hele døgn endnu</text>`; return; }
-  const xmax = Math.max(35, ...dage.map(d => d.dt)), ymax = Math.max(1, ...dage.map(d => d.kw)) * 1.2;
+  const xmax = Math.max(30, ...dage.map(d => d.gd)), ymax = Math.max(1, ...dage.map(d => d.kw)) * 1.2;
   const x = v => L + (W - L - R) * v / xmax, y = v => T + (H - T - B) * (1 - v / ymax);
   let s = "";
   const ys = ymax <= 2 ? 0.5 : ymax <= 5 ? 1 : 2;
   for (let v = 0; v <= ymax; v += ys) s += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${fmt(v, ys < 1 ? 1 : 0)}</text>`;
   for (let v = 0; v <= xmax; v += 5) s += `<text x="${x(v)}" y="${H-12}" text-anchor="middle">${v}</text>`;
-  s += `<text x="${W-R}" y="${H-1}" text-anchor="end">°C forskel</text><text x="${L}" y="${T-1}" >kW</text>`;
+  s += `<text x="${W-R}" y="${H-1}" text-anchor="end">graddage pr. døgn</text><text x="${L}" y="${T-1}" >kW</text>`;
   if (model) {
     const f = v => model.H_w_pr_k / 1000 * v + model.grundlast_kw;
     const xe = f(xmax) > ymax ? (ymax - model.grundlast_kw) / (model.H_w_pr_k / 1000) : xmax;
     s += `<line x1="${x(0)}" y1="${y(f(0))}" x2="${x(xe)}" y2="${y(f(xe))}" stroke="var(--text-secondary)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
   }
-  dage.forEach((d, i) => s += `<circle class="pt" data-i="${i}" cx="${x(d.dt)}" cy="${y(d.kw)}" r="6" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`);
+  dage.forEach((d, i) => s += `<circle class="pt" data-i="${i}" cx="${x(d.gd)}" cy="${y(d.kw)}" r="6" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`);
   svg.innerHTML = s;
   svg.querySelectorAll(".pt").forEach(el => {
     const d = dage[el.dataset.i];
     el.addEventListener("mousemove", e => {
       tip.style.display = "block"; tip.style.left = (e.clientX + 12) + "px"; tip.style.top = (e.clientY - 34) + "px";
-      tip.innerHTML = `<b>${d.dato}</b> · ${fmt(d.kw, 2)} kW · ude ${fmt(d.ude, 1)} °C · inde ${fmt(d.inde, 1)} °C · ${fmt(d.m3, 1)} m³`;
+      tip.innerHTML = `<b>${d.dato}</b> · ${fmt(d.kw, 2)} kW · ude ${fmt(d.ude, 1)} °C · ${fmt(d.gd, 1)} graddage · ${fmt(d.m3, 1)} m³ (${fmt(d.gd ? d.m3 / d.gd : null, 2)} m³/graddag)`;
     });
     el.addEventListener("mouseleave", () => tip.style.display = "none");
   });
@@ -298,13 +298,13 @@ async function opdaterAnalyse() {
   scatter(document.getElementById("c_scatter"), a.dage.filter(d => !d.udeladt), a.model);
   const m = a.model, tile = (l, v, sm) => `<div class="card tile"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sm">${sm}</div></div>`;
   document.getElementById("v_tiles").innerHTML = m ?
-    tile("Varmetab", `${fmt(m.H_w_pr_k, 0)} W/K`, "effekt pr. grads forskel") +
-    tile("Grundforbrug", `${fmt(m.grundlast_kw, 2)} kW`, "varmt vand, tab m.m.") +
-    tile(`Varmebehov ved ${m.dim_ude} °C`, `${fmt(m.varmebehov_dim_kw, 1)} kW`, `heraf rumvarme ${fmt(m.rumvarme_dim_kw, 1)} kW`) +
-    tile("Modellens sikkerhed", m.r2 == null ? "–" : `R² ${fmt(m.r2, 2)}`, `${a.antal_dage} døgn`) : "";
+    tile("Gas pr. graddag", `${fmt(m.k_m3_pr_graddag, 2)} m³`, `= varmetab ${fmt(m.H_w_pr_k, 0)} W pr. grad`) +
+    tile("Grundforbrug", `${fmt(m.grund_m3, 1)} m³/døgn`, `${fmt(m.grundlast_kw, 2)} kW · varmt vand + fyrets tomgang${m.grund_antaget ? " (antaget)" : ""}`) +
+    tile(`Varmebehov ved ${m.dim_ude} °C`, `${fmt(m.varmebehov_dim_kw, 1)} kW`, `rumvarme ${fmt(m.rumvarme_dim_kw, 1)} + grundforbrug ${fmt(m.grundlast_kw, 1)} kW`) +
+    tile("Døgnene passer med modellen", m.r2 == null ? "–" : `R² ${fmt(m.r2, 2)}`, `${a.antal_dage} døgn${m.k_dag ? ` · ${fmt(m.k_dag, 2)} m³/graddag` : ""}`) : "";
   document.getElementById("v_note").textContent = m
-    ? `Beregnet med ${fmt(a.kwh_m3, 1)} kWh/m³ og kedelvirkningsgrad ${fmt(a.eta * 100, 0)} % (ret i hus.json). Vejledende – få en varmetabsberegning før køb af varmepumpe.`
-    : `Modellen beregnes, når der er mindst 5 hele døgn med forskelligt vejr (nu: ${a.antal_dage}).`;
+    ? `Gas pr. graddag fra ${m.kilde}. Varme = m³ × ${fmt(a.kwh_m3, 1)} kWh/m³ × kedelvirkningsgrad ${fmt(a.eta * 100, 0)} %. Vejledende – få en varmetabsberegning før køb af varmepumpe. Se /forklaring.`
+    : `Modellen beregnes, når der er en Evida-kalibrering eller mindst 5 hele døgn (nu: ${a.antal_dage}).`;
   if (a.haendelser.length) document.getElementById("v_note").textContent +=
     " Ændringer i huset: " + a.haendelser.map(h => `${h.dato}: ${h.tekst}`).join(" · ");
   document.getElementById("v_prog").innerHTML = a.prognose.map(p =>

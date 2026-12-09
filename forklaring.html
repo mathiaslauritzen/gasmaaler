@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sådan regnes det – gasmåler</title>
+<style>
+  .viz-root { color-scheme: light; --bg: #f6f6f4; --surface-1: #ffffff; --border: #e4e4e0;
+    --text-primary: #191919; --text-secondary: #666666; --accent: #257de0; }
+  @media (prefers-color-scheme: dark) {
+    .viz-root { color-scheme: dark; --bg: #111111; --surface-1: #191919; --border: #2a2a2a;
+      --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #338ced; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; }
+  .viz-root { background: var(--bg); color: var(--text-primary); min-height: 100vh; padding: 20px; }
+  .wrap { max-width: 820px; margin: 0 auto; line-height: 1.55; font-size: 15px; }
+  h1 { font-size: 22px; margin: 8px 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  h3 { font-size: 14px; margin: 14px 0 4px; }
+  .sub { color: var(--text-secondary); font-size: 13px; margin-bottom: 16px; }
+  a { color: var(--accent); text-decoration: none; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 14px; }
+  .f { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: var(--bg); border: 1px solid var(--border);
+       border-radius: 6px; padding: 8px 10px; margin: 8px 0; white-space: pre-wrap; }
+  .ex { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; margin: 10px 0; }
+  table { border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+  td, th { padding: 4px 10px 4px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  ul { padding-left: 20px; margin: 6px 0; }
+  li { margin-bottom: 4px; }
+  nav a { display: inline-block; margin: 0 10px 6px 0; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="wrap">
+  <a href="/">← Dashboard</a> · <a href="/varmepumpe">Varmepumpe-siden</a>
+  <h1>Sådan regnes det</h1>
+  <div class="sub">Forklaring af alle tal og grafer på dashboardet og varmepumpe-siden. Tallene i eksemplerne er jeres egne fra december 2026.</div>
+  <nav>
+    <a href="#aflaesning">1. Aflæsning</a><a href="#huller">2. Huller</a><a href="#noegletal">3. Nøgletal</a>
+    <a href="#gulvvarme">4. Gulvvarme</a><a href="#graddage">5. Graddage</a><a href="#model">6. Varmemodellen</a>
+    <a href="#vp">7. Varmepumpe</a><a href="#elpris">8. Elpris</a><a href="#usikkert">9. Usikkerheder</a>
+  </nav>
+
+  <div class="card" id="aflaesning"><h2>1. Aflæsning af måleren</h2>
+    <p>Hvert minut tager webcam'et et billede. Programmet finder de 8 tal-hjul ved at sammenligne med et referencebillede, så det tåler, at kameraet flyttes lidt. To små AI-modeller læser hjulene: én siger hvilket tal 0–9 (eller "midt imellem"), én giver tallet med decimal, så hjul der er på vej mellem to tal kan afgøres.</p>
+    <p>En aflæsning <b>godkendes</b> kun, hvis</p>
+    <ul>
+      <li>billedet er skarpt (ellers "uskarpt" – typisk når lyset i kælderen er slukket),</li>
+      <li>hjulene blev fundet sikkert (ellers "usikker placering"),</li>
+      <li>tallet passer med medianen af de seneste 5 aflæsninger: det må ikke gå baglæns, og det må højst stige med målerens maks. 10 m³ i timen.</li>
+    </ul>
+    <p>Første hjul (titusinder) kan ikke ændre sig fra minut til minut, så hvis det læses som 9 i stedet for 0, rettes det til samme værdi som den seneste godkendte aflæsning.</p>
+  </div>
+
+  <div class="card" id="huller"><h2>2. Huller i data – lyse søjler</h2>
+    <p>Når der ikke er godkendte aflæsninger (mørke, Pi slukket), kender vi målerstanden før og efter hullet. Forbruget fordeles jævnt over hullet (lineær interpolation):</p>
+    <div class="f">stand(t) = stand_før + (stand_efter − stand_før) × (t − t_før) / (t_efter − t_før)</div>
+    <p>Søjler der ligger i et hul vises lyse ("estimeret"). Har Pi'en været slukket (ingen rækker overhovedet i databasen) står det i tooltip'en. Døgn hvor Pi'en var nede over 1 time, eller hvor der kørte et forsøg (fx 40 °C fremløb), udelades af varmemodellen.</p>
+  </div>
+
+  <div class="card" id="noegletal"><h2>3. Nøgletal og priser</h2>
+    <table>
+      <tr><td><b>I dag / sidste time</b></td><td>stand nu − stand ved midnat / for en time siden</td></tr>
+      <tr><td><b>Forventet døgn</b></td><td>gennemsnit af de seneste 7 døgn</td></tr>
+      <tr><td><b>Forventet måned</b></td><td>målt forbrug i måneden indtil nu + 7-dages gennemsnit × resterende dage</td></tr>
+      <tr><td><b>Pris</b></td><td>m³ × 14,84 kr (Andel 10,38 + Evida 4,45, inkl. moms) + fast afgift 239,10 kr/md. Står i pris.json.</td></tr>
+    </table>
+  </div>
+
+  <div class="card" id="gulvvarme"><h2>4. Gulvvarme (Wavin)</h2>
+    <p>Hvert 5. minut hentes for hvert rum: lufttemperatur, ønsket temperatur, gulvtemperatur, luftfugtighed og om rummet varmer lige nu.</p>
+    <ul>
+      <li><b>Varmer %</b> = andelen af målingerne i døgnet, hvor rummets ventil stod åben. 100 % betyder, at rummet varmer hele tiden – får det alligevel ikke den ønskede temperatur, er der for lidt varme (fx for lav fremløbstemperatur).</li>
+      <li><b>Varmetid pr. grad</b> = varmer % ÷ (ønsket − ude). Retter for vejret, så et koldt og et mildt døgn kan sammenlignes.</li>
+      <li><b>Før/efter</b> sammenligner hele døgn før og efter seneste ændring i hus.json (selve dagen er udeladt).</li>
+    </ul>
+  </div>
+
+  <div class="card" id="graddage"><h2>5. Udetemperatur og graddage</h2>
+    <p>Udetemperaturen for Virum hentes hver time fra Open-Meteo (målt + 8 dages udsigt).</p>
+    <p><b>Graddage</b> er den danske standard for, hvor koldt et døgn har været:</p>
+    <div class="f">graddage for et døgn = 17 °C − døgnets middeltemperatur   (0 hvis det er over 17 °C)</div>
+    <p>Grænsen er 17 °C og ikke 21 °C, fordi sol, mennesker og apparater dækker de sidste ca. 4 grader. Et <b>normalår</b> har 2.906 graddage (Teknologisk Institut): januar 525, februar 480, marts 460, april 302, maj 79, juni 1, juli–august 0, september 36, oktober 219, november 349, december 455.</p>
+    <div class="ex">Eksempel: 6/12 var middeltemperaturen 1,6 °C → 17 − 1,6 = 15,4 graddage.</div>
+  </div>
+
+  <div class="card" id="model"><h2>6. Varmemodellen (kortet "Varme &amp; vejr")</h2>
+    <p>Gasforbruget pr. døgn deles i to dele:</p>
+    <div class="f">gas pr. døgn = grundforbrug + k × graddage</div>
+    <ul>
+      <li><b>Grundforbrug</b> = gas der bruges uanset vejret: varmt vand og fyrets tomgang. Kan først måles om sommeren, så indtil da er det antaget til 1,0 m³/døgn (kan rettes i hus.json, "sommer_m3_pr_doegn").</li>
+      <li><b>k (gas pr. graddag)</b> findes fra Evidas målerstand 30/9 og jeres seneste aflæsning:
+        <div class="f">k = (m³ siden 30/9 − grundforbrug × dage) ÷ graddage i samme periode</div>
+        <div class="ex">Eksempel: (534,7 m³ − 1,0 × 68,5 dage) ÷ 634 graddage = 0,735 m³ pr. graddag.</div>
+      </li>
+      <li><b>Varmetab (W pr. grad)</b> er det samme tal omregnet til effekt:
+        <div class="f">varmetab = k × 11,0 kWh/m³ × 0,90 (kedel) ÷ 24 timer</div>
+        <div class="ex">0,735 × 11,0 × 0,90 ÷ 24 = 0,303 kW = 303 W pr. grad.</div>
+      </li>
+      <li><b>Varmebehov ved −12 °C</b> (til at dimensionere en varmepumpe):
+        <div class="f">rumvarme = varmetab × (17 − (−12)) = varmetab × 29
+varmebehov = rumvarme + grundforbrug</div>
+        <div class="ex">303 W × 29 = 8,8 kW rumvarme + 0,4 kW grundforbrug = <b>9,2 kW</b>.</div>
+      </li>
+      <li><b>Punktgrafen</b> viser hvert hele døgn: graddage (vandret) mod gennemsnitlig varmeeffekt (lodret). Den stiplede linje er modellen. <b>R²</b> siger, hvor godt døgnene ligger på linjen (1 = perfekt). Den er lav nu, fordi alle døgn har haft næsten samme vejr, og bade/madlavning giver støj – den stiger, når der kommer kolde og milde døgn med.</li>
+      <li><b>Prognose 7 dage</b> = grundforbrug + k × graddage fra vejrudsigten.</li>
+    </ul>
+    <h3>Hvorfor stod der før "varmebehov 10,2 kW, heraf rumvarme 12,1 kW"?</h3>
+    <p>Den gamle model fandt både hældning og grundforbrug ud fra kun 11 døgn med næsten ens vejr. Så bliver linjen usikker, og den gav et <i>negativt</i> grundforbrug (−1,93 kW), hvilket er fysisk umuligt. 12,1 − 1,93 = 10,2. Den nye model antager et realistisk grundforbrug og bruger Evidas 68 døgn til hældningen, så den ikke kan give den slags resultater.</p>
+  </div>
+
+  <div class="card" id="vp"><h2>7. Varmepumpe-siden</h2>
+    <h3>Varmen der skal leveres</h3>
+    <div class="f">varme = m³ gas × 11,0 kWh/m³ × 0,90</div>
+    <p>Af den regnes 5 kWh/døgn som varmt vand, resten som rumvarme. Fyrets tomgangstab forsvinder med en varmepumpe.</p>
+    <h3>COP (kWh varme pr. kWh strøm)</h3>
+    <div class="f">COP = kvalitet × T_kond ÷ (T_kond − T_ford)        (temperaturer i Kelvin = °C + 273,15)
+T_kond = fremløb + 5 °C,   T_ford = udetemperatur − 5 °C,   kvalitet = 0,50</div>
+    <p>Fremløbet følger en <b>varmekurve</b>: 25 °C ved +15 °C ude, stigende lineært til skyderens værdi ved −12 °C. Varmt vand laves ved 55 °C (lavere COP). COP begrænses til 1,2–6.</p>
+    <div class="ex">Eksempel ved 3 °C ude og 40 °C ved −12: fremløb = 25 + 15 × (15 − 3)/27 = 31,7 °C. T_kond = 309,8 K, T_ford = 271,2 K → COP = 0,5 × 309,8 ÷ 38,7 = 4,0.</div>
+    <h3>De forskellige COP-tal</h3>
+    <table>
+      <tr><td><b>Gns. COP (målt periode)</b></td><td>al varme ÷ al strøm for netop de målte dage</td></tr>
+      <tr><td><b>Årets COP (forventet år)</b></td><td>for et helt normalår – lav i januar, høj i foråret, varmt vand hele året. Brug denne til økonomien.</td></tr>
+      <tr><td><b>COP i månedstabellen</b></td><td>rumvarmens COP ved middeltemperaturen på de dage, der skal varmes (17 − graddage/dage)</td></tr>
+    </table>
+    <h3>Forventet år (normalår)</h3>
+    <div class="f">rumvarme i måneden = varmetab × 24 × månedens graddage
+gas i måneden = (rumvarme + grundforbrug × 24 × dage) ÷ (11,0 × 0,90)
+strøm i måneden = rumvarme ÷ COP_rum + varmt vand ÷ COP_55°C</div>
+    <p>Gas-pris = m³ × gaspris + fast afgift. Varmepumpe-pris = strøm × månedens elpris (afsnit 8). Summen over de 12 måneder er året.</p>
+    <h3>Den målte periode</h3>
+    <p>Samme beregning time for time over de dage, Pi'en har målt, med den faktiske udetemperatur og den faktiske spotpris for måneden.</p>
+    <h3>Tilbagebetaling</h3>
+    <div class="f">tilbagebetalingstid = pris for varmepumpen ÷ (gas pr. år − strøm pr. år)</div>
+    <p>Uden renter, service (sat lige for gasfyr og varmepumpe) og fremtidige prisændringer.</p>
+  </div>
+
+  <div class="card" id="elpris"><h2>8. Elpris pr. måned</h2>
+    <div class="f">elpris = spotpris × 1,25 (moms) + nettarif + Energinet 0,144 + elafgift 0,01 + tillæg 0,05   (kr/kWh)</div>
+    <ul>
+      <li><b>Spotpris:</b> gennemsnit pr. måned for Østdanmark (DK2) fra Energinet. Pi'en henter priserne hver mandag.</li>
+      <li><b>Nettarif (Radius):</b> varmepumpen kører jævnt over døgnet – 6 timer lavlast, 14 højlast, 4 spidslast:
+        <div class="f">vinter (okt–mar): (6 × 0,122 + 14 × 0,366 + 4 × 1,099) ÷ 24 = 0,43 kr
+sommer (apr–sep): (6 × 0,122 + 14 × 0,183 + 4 × 0,476) ÷ 24 = 0,22 kr</div>
+        Med <b>spotpris-styring</b> flyttes de 4 spidslast-timer til natten.</li>
+      <li><b>Valg af spotpriser:</b> "seneste 12 måneder" (hver måned fra det seneste år), et helt kalenderår, eller <b>trend</b>: samme måned sidste år × hvor meget priserne er steget år-til-år i de seneste 3 måneder. Skyderen for spotpris-niveau lægger en procent oveni.</li>
+      <li><b>Gennemsnitlig elpris for varmepumpen</b> vægtes efter, hvornår strømmen bruges – mest om vinteren, hvor el er dyrest.</li>
+    </ul>
+  </div>
+
+  <div class="card" id="usikkert"><h2>9. Det vi ikke ved præcist endnu</h2>
+    <ul>
+      <li><b>Kedlens virkningsgrad</b> (0,90 for jeres Bosch Condens 5000 WT). 5 % forkert her giver 5 % forkert varmebehov.</li>
+      <li><b>Grundforbruget</b> (antaget 1,0 m³/døgn) – kendes efter en sommer.</li>
+      <li><b>Fremløbstemperaturen</b> en varmepumpe skal bruge. Forsøget 7.–8. december viste, at ca. 30 °C er for lidt. Sæt skyderen til 45–50 °C, indtil vi ved mere.</li>
+      <li><b>COP-kvaliteten 0,50</b> er et typisk skøn – erstattes af databladet for den valgte varmepumpe.</li>
+      <li><b>Fremtidige el- og gaspriser.</b> Brug skyderne til at se dyre og billige scenarier.</li>
+      <li><b>Fjernvarme</b> er ikke med som scenarie endnu.</li>
+    </ul>
+  </div>
+</div></div>
+</body>
+</html>

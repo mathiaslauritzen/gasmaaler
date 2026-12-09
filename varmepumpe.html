@@ -61,7 +61,7 @@
 <body>
 <div class="viz-root">
 <div class="wrap">
-  <div style="margin-bottom:8px"><a class="link" href="/">← Tilbage til gasforbruget</a></div>
+  <div style="margin-bottom:8px"><a class="link" href="/">← Tilbage til gasforbruget</a> · <a class="link" href="/forklaring#vp">Sådan regnes det</a></div>
   <h1>Hvad ville en luft-til-vand varmepumpe have kostet?</h1>
   <div class="sub" id="sub">Samme varme som gasfyret har leveret – time for time – men lavet af en varmepumpe, hvis effektivitet (COP) afhænger af udetemperaturen og fremløbstemperaturen.</div>
   <div class="warn" id="warn"></div>
@@ -257,7 +257,7 @@ function beregn() {
     const H = K ? K.m3_pr_graddag * D.kwh_m3 * D.eta / 24 : m.H_w_pr_k / 1000;   // kW pr. grad
     const grund = K ? K.grund_m3_dag * D.kwh_m3 * D.eta / 24
                 : D.sommer_m3_pr_doegn != null ? D.sommer_m3_pr_doegn * D.kwh_m3 * D.eta / 24
-                : Math.max(H * (m.inde - 17) + m.grundlast_kw, vvDag / 24);   // kW varme
+                : Math.max(m.grundlast_kw, vvDag / 24);   // kW varme
     let skala = 1;
     if (D.aarsforbrug_m3 && !K) {   // kalibrér varmetabet, så året passer med Evidas årsforbrug
       const rumAar = D.aarsforbrug_m3 * D.kwh_m3 * D.eta - grund * 24 * 365;
