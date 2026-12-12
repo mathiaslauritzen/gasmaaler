@@ -50,6 +50,20 @@ def forbrug_i_spand(rows, start, slut):
     return round(max(b - a, 0), 3)
 
 
+def advarsel():
+    """Tekst til en advarsel øverst på dashboardet, hvis kameraet er væk eller intet er godkendt i lang tid."""
+    db = sqlite3.connect("gas.db")
+    sidst = db.execute("SELECT tid, grund FROM maalinger ORDER BY tid DESC LIMIT 1").fetchone()
+    godk = db.execute("SELECT tid FROM maalinger WHERE godkendt=1 ORDER BY tid DESC LIMIT 1").fetchone()
+    if sidst and sidst[1] == "kamera mangler":
+        return (f"Kameraet er ikke fundet (siden ca. {godk[0][11:16] if godk else '?'}). "
+                "Tag webcam'ets USB-stik ud og sæt det i igen – eller genstart Pi'en.")
+    if godk and datetime.now() - datetime.fromisoformat(godk[0]) > timedelta(hours=12):
+        return (f"Ingen godkendte aflæsninger siden {godk[0][8:10]}/{int(godk[0][5:7])} kl. {godk[0][11:16]}. "
+                "Tjek lyset og kameraet (live-sigte: venv/bin/python sigte.py).")
+    return None
+
+
 def nedbrud(fra):
     """Perioder hvor Pi'en var slukket/nede: ingen rækker overhovedet i databasen
     (heller ikke afviste). Mørke nætter giver stadig afviste rækker, så de tæller ikke."""
@@ -165,7 +179,7 @@ def data():
         "prognose_timer": round(timer_data, 1),
         "kr_pr_m3": kr, "fast": fast,
         "timer": timer, "dage": dage, "bredde": bredde, "periode": periode,
-        "godkendt_i_dag": godk, "afvist_i_dag": afvist,
+        "godkendt_i_dag": godk, "afvist_i_dag": afvist, "advarsel": advarsel(),
         "nedbrud": [{"fra": a.strftime("%d/%m %H:%M"), "til": b.strftime("%d/%m %H:%M"),
                      "timer": round((b - a).total_seconds() / 3600, 1),
                      "m3": forbrug_i_spand(rows, a, b)}

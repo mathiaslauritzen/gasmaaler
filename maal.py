@@ -36,11 +36,36 @@ def laas_kamera(vent=0):
     return None
 
 
+def find_kamera():
+    """Webcam'et hedder normalt /dev/video0, men efter et USB-udfald kan det komme tilbage som video1, video2 …"""
+    import glob
+    for dev in sorted(glob.glob("/dev/video*"), key=lambda d: int(d[10:]) if d[10:].isdigit() else 99):
+        k = cv2.VideoCapture(dev, cv2.CAP_V4L2)
+        if k.isOpened() and k.read()[0]:
+            return k
+        k.release()
+    return None
+
+
+def kamera_mangler():
+    """Gem én række, så dashboardet kan vise at kameraet er væk (højst én pr. 10 min)."""
+    db = sqlite3.connect(DB)
+    seneste = db.execute("SELECT tid FROM maalinger WHERE grund='kamera mangler' ORDER BY tid DESC LIMIT 1").fetchone()
+    if not seneste or (datetime.now() - datetime.fromisoformat(seneste[0])).total_seconds() > 600:
+        db.execute("INSERT INTO maalinger (tid, m3, hjul, godkendt, grund, billede) VALUES (?, NULL, '', 0, 'kamera mangler', '')",
+                   (datetime.now().isoformat(timespec="seconds"),))
+        db.commit()
+    sys.exit("Kamera ikke fundet – sidder USB-stikket i? (tjek: ls /dev/video*)")
+
+
 def tag_billede():
     laas = laas_kamera(vent=10)
     if laas is None:
         sys.exit("Kameraet er optaget (sigte.py kører) – springer over")
-    kamera = cv2.VideoCapture(0)
+    kamera = find_kamera()
+    if kamera is None:
+        laas.close()
+        kamera_mangler()
     kamera.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
     kamera.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
     for _ in range(15):
@@ -144,7 +169,7 @@ def gem(tid, m3, hjul, fil, skarp, match=1.0):
     # Sammenlign med MEDIANEN af de seneste 5 aflæsninger (godkendte eller ej).
     # Så kan én forkert aflæsning ikke blokere alle de næste.
     seneste = db.execute(
-        "SELECT tid, m3 FROM maalinger WHERE grund NOT IN ('uskarpt', 'usikker placering') "
+        "SELECT tid, m3 FROM maalinger WHERE grund NOT IN ('uskarpt', 'usikker placering', 'kamera mangler') AND m3 IS NOT NULL "
         "ORDER BY tid DESC LIMIT 5").fetchall()
     godkendt, grund = 1, ""
     # Første hjul (titusinder) kan ikke ændre sig på et minut – og læses af og til som 9 i stedet for 0.

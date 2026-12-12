@@ -76,6 +76,7 @@
   <div class="note" id="prognose"></div>
   <div class="status" style="margin:4px 0 4px">Lyse søjler er estimeret: perioder uden aflæsning (slukket lys eller slukket Pi) er fordelt jævnt.</div>
   <div class="status" id="nedbrud" style="margin:0 0 12px"></div>
+  <div id="advarsel" style="display:none; margin:0 0 12px; padding:10px 14px; border-radius:8px; border:1px solid #d2691e; color:#d2691e; font-size:14px"></div>
 
   <div class="charts">
     <div class="card">
@@ -206,6 +207,8 @@ async function opdater() {
   document.getElementById("prognose").textContent =
     `Prognose: målt forbrug denne måned (${fmt(d.maalt_dage, 1)} dage) + gennemsnit af de seneste ${fmt(Math.min(dage, 7), 1)} dage for resten.` +
     (d.prognose_timer < 24 ? " Under et døgns data – tallet er usikkert." : "");
+  const adv = document.getElementById("advarsel");
+  adv.style.display = d.advarsel ? "" : "none"; adv.textContent = d.advarsel ? "⚠ " + d.advarsel : "";
   document.getElementById("status").textContent =
     `I dag: ${d.godkendt_i_dag} godkendte aflæsninger, ${d.afvist_i_dag} afviste`;
   document.getElementById("t_titel").textContent =
